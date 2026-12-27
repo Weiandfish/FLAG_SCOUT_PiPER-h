@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="852" viewBox="0 0 1440 852" role="img" aria-labelledby="title desc">
+<title id="title">PiPER-H · 末端阶跃响应    /    End-effector steps</title><desc id="desc">MOVE_P   Z ±40 mm     ·     MOVE_L   X ±35 mm     ·     各取正反向两次均值，方向与行程不同，跨模式仅作描述性比较。</desc>
+<g font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0.00" y="0.00" width="1440.00" height="852.00" rx="0" fill="#0d1117"/>
+<rect x="44.00" y="30.00" width="6.00" height="18.00" rx="2" fill="#4de5bb"/>
+<text x="62" y="45" fill="#4de5bb" font-size="17" font-weight="700" text-anchor="start">01   /   PiPER-H     •     BENCHMARK</text>
+<text x="44" y="96" fill="#f0f6fc" font-size="36" font-weight="700" text-anchor="start">末端阶跃响应    /    End-effector steps</text>
+<text x="44" y="132" fill="#afc0d3" font-size="19" font-weight="400" text-anchor="start">MOVE_P   Z ±40 mm     ·     MOVE_L   X ±35 mm     ·     各取正反向两次均值，方向与行程不同，跨模式仅作描述性比较。</text>
+<rect x="1180.00" y="26.00" width="216.00" height="38.00" rx="8" fill="#12342f"/>
+<text x="1288" y="51" fill="#4de5bb" font-size="17" font-weight="700" text-anchor="middle">[REAL HARDWARE]</text>
+<text x="1396" y="96" fill="#afc0d3" font-size="19" font-weight="600" text-anchor="end">2026-12-27</text>
+<circle cx="50.00" cy="171.00" r="6" fill="#69b8ff" fill-opacity="1"/>
+<text x="66" y="177" fill="#69b8ff" font-size="18" font-weight="600" text-anchor="start">MOVE_P 30%</text>
+<circle cx="268.00" cy="171.00" r="6" fill="#4de5bb" fill-opacity="1"/>
+<text x="284" y="177" fill="#4de5bb" font-size="18" font-weight="600" text-anchor="start">MOVE_P 60% ★</text>
+<circle cx="511.00" cy="171.00" r="6" fill="#ffbd69" fill-opacity="1"/>
+<text x="527" y="177" fill="#ffbd69" font-size="18" font-weight="600" text-anchor="start">MOVE_L 50% ★</text>
+<text x="1396" y="177" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="end">★ 推荐预设     /     白线标出两次观测范围</text>
+<rect x="44.00" y="204.00" width="666.00" height="272.00" rx="16" fill="#161b22"/>
+<text x="68" y="245" fill="#f0f6fc" font-size="24" font-weight="600" text-anchor="start">上升时间</text>
+<text x="269" y="244" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="start">Rise · 10–90%</text>
+<text x="684" y="244" fill="#afc0d3" font-size="20" font-weight="600" text-anchor="end">ms</text>
+<line x1="220.00" y1="271.00" x2="220.00" y2="430.00" stroke="#33404f" stroke-width="1"/>
+<text x="220" y="454" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">0</text>
+<line x1="336.67" y1="271.00" x2="336.67" y2="430.00" stroke="#33404f" stroke-width="1"/>
+<text x="336.667" y="454" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">300</text>
+<line x1="453.33" y1="271.00" x2="453.33" y2="430.00" stroke="#33404f" stroke-width="1"/>
+<text x="453.333" y="454" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">600</text>
+<line x1="570.00" y1="271.00" x2="570.00" y2="430.00" stroke="#33404f" stroke-width="1"/>
+<text x="570" y="454" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">900</text>
+<text x="68" y="302" fill="#69b8ff" font-size="18" font-weight="600" text-anchor="start">MOVE_P 30%</text>
+<rect x="220.00" y="287.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="220.00" y="287.00" width="88.67" height="18.00" rx="9.0" fill="#69b8ff"/>
+<line x1="300.50" y1="296.00" x2="316.83" y2="296.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="300.50" y1="290.00" x2="300.50" y2="302.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="316.83" y1="290.00" x2="316.83" y2="302.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="684" y="303" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">228.0</text>
+<text x="68" y="356" fill="#4de5bb" font-size="18" font-weight="600" text-anchor="start">MOVE_P 60%</text>
+<rect x="220.00" y="341.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="220.00" y="341.00" width="88.08" height="18.00" rx="9.0" fill="#4de5bb"/>
+<line x1="303.61" y1="350.00" x2="312.56" y2="350.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="303.61" y1="344.00" x2="303.61" y2="356.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="312.56" y1="344.00" x2="312.56" y2="356.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="684" y="357" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">226.5</text>
+<text x="68" y="410" fill="#ffbd69" font-size="18" font-weight="600" text-anchor="start">MOVE_L 50%</text>
+<rect x="220.00" y="395.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="220.00" y="395.00" width="307.22" height="18.00" rx="9.0" fill="#ffbd69"/>
+<line x1="511.67" y1="404.00" x2="542.78" y2="404.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="511.67" y1="398.00" x2="511.67" y2="410.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="542.78" y1="398.00" x2="542.78" y2="410.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="684" y="411" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">790.0</text>
+<rect x="730.00" y="204.00" width="666.00" height="272.00" rx="16" fill="#161b22"/>
+<text x="754" y="245" fill="#f0f6fc" font-size="24" font-weight="600" text-anchor="start">回稳时间</text>
+<text x="955" y="244" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="start">Settling · ±1 mm</text>
+<text x="1370" y="244" fill="#afc0d3" font-size="20" font-weight="600" text-anchor="end">ms</text>
+<line x1="906.00" y1="271.00" x2="906.00" y2="430.00" stroke="#33404f" stroke-width="1"/>
+<text x="906" y="454" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">0</text>
+<line x1="1022.67" y1="271.00" x2="1022.67" y2="430.00" stroke="#33404f" stroke-width="1"/>
+<text x="1022.67" y="454" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">500</text>
+<line x1="1139.33" y1="271.00" x2="1139.33" y2="430.00" stroke="#33404f" stroke-width="1"/>
+<text x="1139.33" y="454" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">1000</text>
+<line x1="1256.00" y1="271.00" x2="1256.00" y2="430.00" stroke="#33404f" stroke-width="1"/>
+<text x="1256" y="454" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">1500</text>
+<text x="754" y="302" fill="#69b8ff" font-size="18" font-weight="600" text-anchor="start">MOVE_P 30%</text>
+<rect x="906.00" y="287.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="906.00" y="287.00" width="114.45" height="18.00" rx="9.0" fill="#69b8ff"/>
+<line x1="1018.47" y1="296.00" x2="1022.43" y2="296.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="1018.47" y1="290.00" x2="1018.47" y2="302.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="1022.43" y1="290.00" x2="1022.43" y2="302.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="1370" y="303" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">490.5</text>
+<text x="754" y="356" fill="#4de5bb" font-size="18" font-weight="600" text-anchor="start">MOVE_P 60%</text>
+<rect x="906.00" y="341.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="906.00" y="341.00" width="111.77" height="18.00" rx="9.0" fill="#4de5bb"/>
+<line x1="1017.30" y1="350.00" x2="1018.23" y2="350.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="1017.30" y1="344.00" x2="1017.30" y2="356.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="1018.23" y1="344.00" x2="1018.23" y2="356.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="1370" y="357" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">479.0</text>
+<text x="754" y="410" fill="#ffbd69" font-size="18" font-weight="600" text-anchor="start">MOVE_L 50%</text>
+<rect x="906.00" y="395.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="906.00" y="395.00" width="297.38" height="18.00" rx="9.0" fill="#ffbd69"/>
+<line x1="1192.53" y1="404.00" x2="1214.23" y2="404.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="1192.53" y1="398.00" x2="1192.53" y2="410.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="1214.23" y1="398.00" x2="1214.23" y2="410.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="1370" y="411" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">1274.5</text>
+<rect x="44.00" y="496.00" width="666.00" height="272.00" rx="16" fill="#161b22"/>
+<text x="68" y="537" fill="#f0f6fc" font-size="24" font-weight="600" text-anchor="start">稳态 3D 误差</text>
+<text x="269" y="536" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="start">Final 3D error</text>
+<text x="684" y="536" fill="#afc0d3" font-size="20" font-weight="600" text-anchor="end">mm</text>
+<line x1="220.00" y1="563.00" x2="220.00" y2="722.00" stroke="#33404f" stroke-width="1"/>
+<text x="220" y="746" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">0</text>
+<line x1="336.67" y1="563.00" x2="336.67" y2="722.00" stroke="#33404f" stroke-width="1"/>
+<text x="336.667" y="746" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">0.3</text>
+<line x1="453.33" y1="563.00" x2="453.33" y2="722.00" stroke="#33404f" stroke-width="1"/>
+<text x="453.333" y="746" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">0.6</text>
+<line x1="570.00" y1="563.00" x2="570.00" y2="722.00" stroke="#33404f" stroke-width="1"/>
+<text x="570" y="746" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">0.9</text>
+<text x="68" y="594" fill="#69b8ff" font-size="18" font-weight="600" text-anchor="start">MOVE_P 30%</text>
+<rect x="220.00" y="579.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="220.00" y="579.00" width="184.72" height="18.00" rx="9.0" fill="#69b8ff"/>
+<line x1="387.22" y1="588.00" x2="422.22" y2="588.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="387.22" y1="582.00" x2="387.22" y2="594.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="422.22" y1="582.00" x2="422.22" y2="594.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="684" y="595" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">0.475</text>
+<text x="68" y="648" fill="#4de5bb" font-size="18" font-weight="600" text-anchor="start">MOVE_P 60%</text>
+<rect x="220.00" y="633.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="220.00" y="633.00" width="138.06" height="18.00" rx="9.0" fill="#4de5bb"/>
+<line x1="317.22" y1="642.00" x2="398.89" y2="642.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="317.22" y1="636.00" x2="317.22" y2="648.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="398.89" y1="636.00" x2="398.89" y2="648.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="684" y="649" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">0.355</text>
+<text x="68" y="702" fill="#ffbd69" font-size="18" font-weight="600" text-anchor="start">MOVE_L 50%</text>
+<rect x="220.00" y="687.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="220.00" y="687.00" width="276.11" height="18.00" rx="9.0" fill="#ffbd69"/>
+<line x1="480.56" y1="696.00" x2="511.67" y2="696.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="480.56" y1="690.00" x2="480.56" y2="702.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="511.67" y1="690.00" x2="511.67" y2="702.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="684" y="703" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">0.710</text>
+<rect x="730.00" y="496.00" width="666.00" height="272.00" rx="16" fill="#161b22"/>
+<text x="754" y="537" fill="#f0f6fc" font-size="24" font-weight="600" text-anchor="start">最大直线偏离</text>
+<text x="955" y="536" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="start">Peak cross-track</text>
+<text x="1370" y="536" fill="#afc0d3" font-size="20" font-weight="600" text-anchor="end">mm</text>
+<line x1="906.00" y1="563.00" x2="906.00" y2="722.00" stroke="#33404f" stroke-width="1"/>
+<text x="906" y="746" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">0</text>
+<line x1="1022.67" y1="563.00" x2="1022.67" y2="722.00" stroke="#33404f" stroke-width="1"/>
+<text x="1022.67" y="746" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">3</text>
+<line x1="1139.33" y1="563.00" x2="1139.33" y2="722.00" stroke="#33404f" stroke-width="1"/>
+<text x="1139.33" y="746" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">6</text>
+<line x1="1256.00" y1="563.00" x2="1256.00" y2="722.00" stroke="#33404f" stroke-width="1"/>
+<text x="1256" y="746" fill="#afc0d3" font-size="16" font-weight="400" text-anchor="middle">9</text>
+<text x="754" y="594" fill="#69b8ff" font-size="18" font-weight="600" text-anchor="start">MOVE_P 30%</text>
+<rect x="906.00" y="579.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="906.00" y="579.00" width="250.25" height="18.00" rx="9.0" fill="#69b8ff"/>
+<line x1="1151.39" y1="588.00" x2="1161.11" y2="588.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="1151.39" y1="582.00" x2="1151.39" y2="594.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="1161.11" y1="582.00" x2="1161.11" y2="594.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="1370" y="595" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">6.435</text>
+<text x="754" y="648" fill="#4de5bb" font-size="18" font-weight="600" text-anchor="start">MOVE_P 60%</text>
+<rect x="906.00" y="633.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="906.00" y="633.00" width="301.97" height="18.00" rx="9.0" fill="#4de5bb"/>
+<line x1="1203.89" y1="642.00" x2="1212.06" y2="642.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="1203.89" y1="636.00" x2="1203.89" y2="648.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="1212.06" y1="636.00" x2="1212.06" y2="648.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="1370" y="649" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">7.765</text>
+<text x="754" y="702" fill="#ffbd69" font-size="18" font-weight="600" text-anchor="start">MOVE_L 50%</text>
+<rect x="906.00" y="687.00" width="350.00" height="18.00" rx="9.0" fill="#253141"/>
+<rect x="906.00" y="687.00" width="111.61" height="18.00" rx="9.0" fill="#ffbd69"/>
+<line x1="1017.22" y1="696.00" x2="1018.00" y2="696.00" stroke="#f0f6fc" stroke-width="3"/>
+<line x1="1017.22" y1="690.00" x2="1017.22" y2="702.00" stroke="#f0f6fc" stroke-width="2"/>
+<line x1="1018.00" y1="690.00" x2="1018.00" y2="702.00" stroke="#f0f6fc" stroke-width="2"/>
+<text x="1370" y="703" fill="#f0f6fc" font-size="22" font-weight="600" text-anchor="end">2.870</text>
+<line x1="44.00" y1="791.00" x2="1396.00" y2="791.00" stroke="#33404f" stroke-width="1"/>
+<text x="44" y="828" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="start">点到点定位推荐 MOVE_P 60%，本次平均末端误差最小。直线路径可选 MOVE_L 50%，本次平均偏离最小，回稳较慢。</text>
+</g>
+</svg>

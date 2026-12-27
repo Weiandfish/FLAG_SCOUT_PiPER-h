@@ -1,4 +1,4 @@
-"""Serialized Studio registry. Only explicit PiPER drag/home commands can move hardware."""
+"""Serialized Studio registry. Only an explicitly armed PiPER can move hardware."""
 
 from collections import Counter, deque
 import logging
@@ -7,11 +7,16 @@ import threading
 import time
 
 from deploy import agilex_status
-from deploy.robot_studio.arm_sdk import PiPERArmSDK
+from deploy.robot_studio.arm_sdk import PiPERArmSDK, _preview
 from deploy.robot_studio.base_sdk import ScoutBaseSDK
 from deploy.robot_studio.kinematics import _clip, _finite, estimate_gravity_compensation_nm
-from deploy.robot_studio.live_piper import CandleLight, DEFAULT_DRAG_PARAMS, LivePiPERBridge, _USB_LOCK
+from deploy.robot_studio.live_piper import (
+    CandleLight, DEFAULT_DRAG_PARAMS, LIVE_EE_DEFAULTS, LIVE_MIT_PRESETS, LivePiPERBridge,
+    _MIT, _USB_LOCK, _mit_hold_frames,
+)
 from deploy.robot_studio.recorder import Conflict, DEFAULT_DIR, Recorder, Replay
+
+_ACTIVE_FLAGS = ("drag_active", "home_active", "enabling", "ee_active", "joints_active")
 
 
 class LiveDenied(PermissionError):
@@ -135,6 +140,8 @@ class HardwareHub:
         self.arms = {"arm_0": PiPERArmSDK("arm_0", serial=agilex_status.PIPER, simulated=not live_readonly),
                      "arm_1": PiPERArmSDK("arm_1")}
         self._calib = {key: _calib_status() for key in self.arms}
+        self._mit_presets = dict.fromkeys(self.arms, "balanced")
+        self._preset_preview = set()
         self._calib_jobs = {}
         self._gravity_calib = gravity_calib
         self._models = {}
@@ -263,6 +270,10 @@ class HardwareHub:
                     arm["drag_params"] = {**DEFAULT_DRAG_PARAMS, **arm.get("drag_params", {})}
                     arm.setdefault("ff_torques_nm", [0.] * 6)
                     arm.setdefault("calib_status", _calib_status())
+                    arm.setdefault("mit_preset", "balanced")
+                    arm.setdefault("ee_active", False)
+                    arm.setdefault("joints_active", False)
+                    arm.setdefault("live_motion", None)
             return dict(ts=time.time(), sim_mode=not (self.live_readonly or self._bridge),
                         live_readonly=self.live_readonly, allow_live_arm=self.allow_live_arm,
                         armed=self.armed, estop_active=self.estop_active,
@@ -379,8 +390,8 @@ class HardwareHub:
             if self._bridge:
                 self._sync_arm()
                 sample = self._telemetry["piper"]
-                if any(sample[k] for k in ("drag_active", "home_active", "enabling")):
-                    raise Conflict("请先停止拖动或回零")
+                if any(sample.get(k) for k in _ACTIVE_FLAGS):
+                    raise Conflict("请先停止当前动作")
             self._guard_arm(arm)
             job = self._calib_jobs[key] = threading.Event()
             message = "正在加载本地模型" if self._gravity_calib else "离线演示拟合中，不驱动机械臂"
@@ -498,9 +509,13 @@ class HardwareHub:
     def _execute_live(self, action, body):
         bridge = self._bridge
         arm = self.arms["arm_0"]
-        if action in ("drag_start", "home") and arm.get_state()["stopped"]:
+        target = action in ("cartesian", "mit_preset", "joints", "gripper")
+        if (target or action in ("drag_start", "home")) and arm.get_state()["stopped"]:
             raise Conflict("请先解除停止并重新使能机械臂")
         with self._USB_LOCK:
+            if target:
+                self._sync_arm()
+                self._guard_arm(arm)
             try:
                 if action == "drag_start":
                     bridge.start_drag(**body)
@@ -510,7 +525,26 @@ class HardwareHub:
                     bridge.update_drag_params(**body)
                 elif action == "drag_stop":
                     bridge.stop_drag(lock_hold=True)
-                else:
+                elif action == "joints":
+                    bridge.move_joints(body["joints_deg"], speed_pct=body.get("speed_pct", 20),
+                                       hold_s=body.get("hold_s", 2.0))
+                    arm.target_joints_deg = body["joints_deg"][:]
+                    arm.speed_pct = body.get("speed_pct", 20)
+                elif action == "gripper":
+                    bridge.command_gripper(**body)
+                    arm.target_gripper_mm = body["stroke_mm"]
+                elif action == "cartesian":
+                    bridge.move_cartesian(**body)
+                    mode = "move_l" if body.get("linear") else "move_p"
+                    arm.speed_pct = body.get("speed_pct", LIVE_EE_DEFAULTS[mode + "_speed_pct"])
+                elif action == "mit_preset":
+                    angles = self._telemetry["piper"]["angles_deg"]
+                    if angles is None:
+                        raise RuntimeError("缺少实测关节角")
+                    bridge.move_mit_hold(angles, preset=body["preset"])
+                    self._mit_presets["arm_0"] = body["preset"]
+                    arm.target_joints_deg = angles
+                elif action == "home":
                     bridge.run_home(**body)
                     arm.speed_pct = body.get("speed_pct", 15)
             except (RuntimeError, OSError) as exc:
@@ -521,7 +555,9 @@ class HardwareHub:
             self._log(f"arm_0/{action}")
             return dict(preview_only=False, drag_active=sample["drag_active"],
                         drag_params=sample["drag_params"], home_active=sample["home_active"],
-                        enabling=sample["enabling"])
+                        enabling=sample["enabling"], ee_active=sample.get("ee_active", False),
+                        joints_active=sample.get("joints_active", False), live_motion=sample.get("live_motion"),
+                        mit_preset=self._mit_presets["arm_0"])
 
     def _ready(self):
         if self.estop_active:
@@ -548,7 +584,7 @@ class HardwareHub:
                 if self.armed != body["armed"]:
                     self._halt()
                     self.armed = body["armed"]
-                    self._log(f"LIVE ARMED={self.armed}，真机仅支持 arm_0 拖动和回零")
+                    self._log(f"LIVE ARMED={self.armed}，真机仅支持 arm_0 拖动、回零、关节、夹爪、末端运动和 MIT 保持")
             else:
                 raise FileNotFoundError
             return dict(armed=self.armed, estop_active=self.estop_active)
@@ -585,19 +621,56 @@ class HardwareHub:
             return {}
         raise FileNotFoundError
 
+    def _arm_target(self, arm, action, body):
+        key = arm.arm_id
+        live = self.allow_live_arm and self.armed and key == "arm_0" and self._bridge
+        if action == "joints":
+            _fields(body, "joints_deg", "speed_pct hold_s" if live else "speed_pct")
+        elif action == "gripper":
+            _fields(body, "stroke_mm", "effort_nm")
+        elif action == "cartesian":
+            _fields(body, "xyz_mm rpy_deg", "linear use_native_ik speed_pct")
+        else:
+            _fields(body, "preset")
+            if body["preset"] not in LIVE_MIT_PRESETS:
+                raise ValueError("未知 MIT 档位")
+        self._ready()
+        # Target endpoints never open hardware. Explicit offline IK remains preview-only.
+        if live and body.get("use_native_ik", True):
+            self._authorize(key)
+            if key in self._calib_jobs:
+                raise Conflict("请先完成或清除标定")
+            return self._execute_live(action, {k: v for k, v in body.items() if k != "use_native_ik"})
+        if action != "mit_preset":
+            preview = {"joints": arm.command_joints, "gripper": arm.command_gripper,
+                       "cartesian": arm.command_cartesian}
+            preview[action](**body)
+            self._preset_preview.discard(key)
+        else:
+            if arm.simulated:
+                arm.set_mode("mit")
+                self._preset_preview.add(key)
+            self._mit_presets[key] = body["preset"]
+        self._log(f"{key}/{action} 仅预览")
+        if action in ("joints", "gripper"):
+            return dict(preview_only=True)
+        return dict(preview_only=True, mit_preset=self._mit_presets[key], ee_active=False)
+
     def _arm(self, arm, action, body):
+        if action in ("cartesian", "mit_preset", "joints", "gripper"):
+            return self._arm_target(arm, action, body)
         methods = {
             "mode": (arm.set_mode, "mode", ""),
             "auto_home": (arm.set_auto_home, "", "on_start on_task_end"),
             "enable": (arm.enable, "enable", ""),
             "home": (arm.home, "", "duration_s speed_pct"),
-            "joints": (arm.command_joints, "joints_deg", "speed_pct"),
-            "cartesian": (arm.command_cartesian, "xyz_mm rpy_deg", "linear use_native_ik speed_pct"),
-            "gripper": (arm.command_gripper, "stroke_mm", "effort_nm"),
             "mit": (arm.set_mit_params, "kp kd torque_ff_nm", "dq_des"),
         }
         if action == "preview_can":
             _fields(body)
+            if arm.simulated and arm.mode == "mit" and arm.arm_id in self._preset_preview:
+                batch = _mit_hold_frames(arm.joints_deg, arm.target_joints_deg, self._mit_presets[arm.arm_id])
+                return dict(frames=_preview([_MIT, *(frame for frame, _ in batch)]))
             return dict(frames=arm.build_can_preview())
         if action not in methods:
             raise FileNotFoundError
@@ -615,6 +688,8 @@ class HardwareHub:
             arm.set_mode(**body, allow_live=self.armed)
         else:
             method(**body)
+        if action != "auto_home":
+            self._preset_preview.discard(arm.arm_id)
         self._log(f"{arm.arm_id}/{action} {arm.last_message}")
         return dict(preview_only=True)
 
@@ -679,6 +754,8 @@ class HardwareHub:
         arms = {key: arm.get_state() for key, arm in self.arms.items()}
         for key, state in arms.items():
             state.update(drag_active=False, drag_params=DEFAULT_DRAG_PARAMS.copy(),
+                         mit_preset=self._mit_presets[key], ee_active=False,
+                         joints_active=False, live_motion=None,
                          ff_torques_nm=[0.] * 6, calib_status=self._calib[key].copy())
             if state["simulated"] and state["mode"] == "drag_gravity":
                 if key in self._models:
@@ -701,13 +778,16 @@ class HardwareHub:
             arms["arm_0"].update(motor_currents_a=[None] * 6, motor_speeds_rad_s=[None] * 6)
             sample = self._telemetry.get("piper", {})
             for key in ("motor_currents_a", "motor_speeds_rad_s", "motor_positions_rad",
-                        "drag_active", "ff_torques_nm", "home_active", "enabling", "alarm",
-                        "ctrl_mode", "arm_status", "move_mode", "enabled_joints"):
+                        "drag_active", "ff_torques_nm", "home_active", "enabling", "alarm", "ee_active",
+                        "joints_active", "live_motion", "ctrl_mode", "arm_status", "move_mode", "enabled_joints"):
                 if key in sample:
                     arms["arm_0"][key] = sample[key]
             arms["arm_0"]["drag_params"].update(sample.get("drag_params", {}))
             bases["base_0"]["can_ready"] &= bases["base_0"]["connected"]
             bases["base_0"]["error_code"] = bases["base_0"]["fault_code"]
+            scout_sample = self._telemetry.get("scout", {})
+            bases["base_0"]["voltage_v"] = bases["base_0"].get("battery_voltage_v")
+            bases["base_0"]["control_mode"] = scout_sample.get("control_mode")
         return dict(arms=arms, bases=bases)
 
     def _update_telemetry(self, data):
@@ -749,7 +829,12 @@ class HardwareHub:
         elif sample["home_active"]:
             arm.mode = "move_j"
             arm.target_joints_deg = [0.] * 6
-        elif not self.estop_active and (old.get("drag_active") or old.get("home_active") or old.get("enabling")):
+        elif sample.get("joints_active"):
+            # Feedback updates joints_deg only. Keep the accepted endpoint until stop.
+            arm.mode = "move_j"
+        elif sample.get("ee_active"):
+            arm.mode = sample["ee_mode"]
+        elif not self.estop_active and any(old.get(k) for k in _ACTIVE_FLAGS):
             arm.mode = "move_j"
             arm.target_joints_deg = arm.joints_deg[:]
 

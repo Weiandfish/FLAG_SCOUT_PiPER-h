@@ -137,7 +137,7 @@ def main(argv=None):
     parser.add_argument("--recordings-dir", type=Path, default=DEFAULT_DIR)
     parser.add_argument("--live-readonly", action="store_true", help="只读轮询已登记的 USB-CAN 设备")
     parser.add_argument("--allow-live-arm", action="store_true",
-                        help="LIVE ARMED 后允许 arm_0 真机拖动和回零，底盘始终只读")
+                        help="LIVE ARMED 后允许 arm_0 真机拖动和回零，已连接时还允许关节、夹爪、末端运动和 MIT 保持，底盘始终只读")
     parser.add_argument("--gravity-calib", type=Path,
                         help="标定开始时热加载的本地实测模型 JSON。未指定时只做离线演示拟合")
     args = parser.parse_args(argv)

@@ -1,0 +1,72 @@
+{
+  "tests": [
+    {
+      "label": "forward",
+      "cmd_vx": 0.1,
+      "cmd_wz": 0.0,
+      "duration_s": 0.6,
+      "peak_vx": 0.096,
+      "peak_wz": 0.02,
+      "end_vx": 0.0,
+      "end_wz": 0.0,
+      "trace_samples": 25,
+      "max_err_code": 0
+    },
+    {
+      "label": "backward",
+      "cmd_vx": -0.1,
+      "cmd_wz": 0.0,
+      "duration_s": 0.6,
+      "peak_vx": 0.116,
+      "peak_wz": 0.01,
+      "end_vx": 0.0,
+      "end_wz": 0.0,
+      "trace_samples": 26,
+      "max_err_code": 0
+    },
+    {
+      "label": "turn_left",
+      "cmd_vx": 0.0,
+      "cmd_wz": 0.3,
+      "duration_s": 0.6,
+      "peak_vx": 0.009,
+      "peak_wz": 0.292,
+      "end_vx": 0.0,
+      "end_wz": 0.0,
+      "trace_samples": 26,
+      "max_err_code": 0
+    },
+    {
+      "label": "turn_right",
+      "cmd_vx": 0.0,
+      "cmd_wz": -0.3,
+      "duration_s": 0.6,
+      "peak_vx": 0.004,
+      "peak_wz": 0.292,
+      "end_vx": 0.0,
+      "end_wz": 0.0,
+      "trace_samples": 26,
+      "max_err_code": 0
+    }
+  ],
+  "initial": {
+    "t": 83125.211499833,
+    "vehicle_state": 0,
+    "control_mode": 0,
+    "voltage_v": 27.8,
+    "error_code": 0,
+    "vx": 0.0,
+    "wz": 0.0,
+    "vy": 0.0
+  },
+  "final": {
+    "t": 83130.794938916,
+    "vehicle_state": 0,
+    "control_mode": 0,
+    "voltage_v": 27.8,
+    "error_code": 0,
+    "vx": 0.0,
+    "wz": 0.0,
+    "vy": 0.0
+  }
+}

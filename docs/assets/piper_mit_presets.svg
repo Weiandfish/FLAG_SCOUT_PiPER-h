@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="952" viewBox="0 0 1440 952" role="img" aria-labelledby="title desc">
+<title id="title">PiPER-H · MIT 关节阶跃    /    Control presets</title><desc id="desc">每种预设、每个关节各一次阶跃     ·     同一指标两轴共用量程     ·     稳态误差按绝对值绘制，数字保留符号。</desc>
+<g font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0.00" y="0.00" width="1440.00" height="952.00" rx="0" fill="#0d1117"/>
+<rect x="44.00" y="30.00" width="6.00" height="18.00" rx="2" fill="#4de5bb"/>
+<text x="62" y="45" fill="#4de5bb" font-size="17" font-weight="700" text-anchor="start">02   /   PiPER-H     •     BENCHMARK</text>
+<text x="44" y="96" fill="#f0f6fc" font-size="36" font-weight="700" text-anchor="start">MIT 关节阶跃    /    Control presets</text>
+<text x="44" y="132" fill="#afc0d3" font-size="19" font-weight="400" text-anchor="start">每种预设、每个关节各一次阶跃     ·     同一指标两轴共用量程     ·     稳态误差按绝对值绘制，数字保留符号。</text>
+<rect x="1180.00" y="26.00" width="216.00" height="38.00" rx="8" fill="#12342f"/>
+<text x="1288" y="51" fill="#4de5bb" font-size="17" font-weight="700" text-anchor="middle">[REAL HARDWARE]</text>
+<text x="1396" y="96" fill="#afc0d3" font-size="19" font-weight="600" text-anchor="end">2026-12-27</text>
+<circle cx="50.00" cy="171.00" r="6" fill="#69b8ff" fill-opacity="1"/>
+<text x="66" y="177" fill="#69b8ff" font-size="18" font-weight="600" text-anchor="start">soft</text>
+<circle cx="200.00" cy="171.00" r="6" fill="#4de5bb" fill-opacity="1"/>
+<text x="216" y="177" fill="#4de5bb" font-size="18" font-weight="600" text-anchor="start">balanced ★</text>
+<circle cx="436.00" cy="171.00" r="6" fill="#ffbd69" fill-opacity="1"/>
+<text x="452" y="177" fill="#ffbd69" font-size="18" font-weight="600" text-anchor="start">crisp</text>
+<text x="1396" y="177" fill="#4de5bb" font-size="18" font-weight="600" text-anchor="end">★ 推荐 balanced   /   两轴均无超调</text>
+<rect x="308.00" y="203.00" width="534.00" height="665.00" rx="16" fill="#161b22"/>
+<text x="332" y="246" fill="#f0f6fc" font-size="27" font-weight="700" text-anchor="start">J5  (+8°)</text>
+<text x="818" y="244" fill="#afc0d3" font-size="17" font-weight="400" text-anchor="end">soft   /   balanced   /   crisp</text>
+<text x="44" y="322" fill="#f0f6fc" font-size="23" font-weight="600" text-anchor="start">上升时间</text>
+<text x="44" y="351" fill="#afc0d3" font-size="17" font-weight="400" text-anchor="start">Rise 10–90%  ·  ms</text>
+<line x1="332.00" y1="268.00" x2="818.00" y2="268.00" stroke="#33404f" stroke-width="1"/>
+<rect x="332.00" y="291.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="291.00" width="258.55" height="12.00" rx="6.0" fill="#69b8ff"/>
+<text x="818" y="303" fill="#69b8ff" font-size="19" font-weight="600" text-anchor="end">171</text>
+<rect x="332.00" y="322.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="322.00" width="122.47" height="12.00" rx="6.0" fill="#4de5bb"/>
+<text x="818" y="334" fill="#4de5bb" font-size="19" font-weight="600" text-anchor="end">81</text>
+<rect x="332.00" y="353.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="353.00" width="130.03" height="12.00" rx="6.0" fill="#ffbd69"/>
+<text x="818" y="365" fill="#ffbd69" font-size="19" font-weight="600" text-anchor="end">86</text>
+<text x="44" y="441" fill="#f0f6fc" font-size="23" font-weight="600" text-anchor="start">回稳时间</text>
+<text x="44" y="470" fill="#afc0d3" font-size="17" font-weight="400" text-anchor="start">Settling ±0.5°  ·  ms</text>
+<line x1="332.00" y1="387.00" x2="818.00" y2="387.00" stroke="#33404f" stroke-width="1"/>
+<rect x="332.00" y="410.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="410.00" width="367.92" height="12.00" rx="6.0" fill="#69b8ff"/>
+<text x="818" y="422" fill="#69b8ff" font-size="19" font-weight="600" text-anchor="end">292</text>
+<rect x="332.00" y="441.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="441.00" width="199.08" height="12.00" rx="6.0" fill="#4de5bb"/>
+<text x="818" y="453" fill="#4de5bb" font-size="19" font-weight="600" text-anchor="end">158</text>
+<rect x="332.00" y="472.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="472.00" width="166.32" height="12.00" rx="6.0" fill="#ffbd69"/>
+<text x="818" y="484" fill="#ffbd69" font-size="19" font-weight="600" text-anchor="end">132</text>
+<text x="44" y="560" fill="#f0f6fc" font-size="23" font-weight="600" text-anchor="start">稳态误差</text>
+<text x="44" y="589" fill="#afc0d3" font-size="17" font-weight="400" text-anchor="start">Final error  ·  °</text>
+<line x1="332.00" y1="506.00" x2="818.00" y2="506.00" stroke="#33404f" stroke-width="1"/>
+<rect x="332.00" y="529.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="529.00" width="83.16" height="12.00" rx="6.0" fill="#69b8ff"/>
+<text x="818" y="541" fill="#69b8ff" font-size="19" font-weight="600" text-anchor="end">-0.352</text>
+<rect x="332.00" y="560.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<circle cx="332.00" cy="566.00" r="6.0" fill="#4de5bb" fill-opacity="1"/>
+<text x="818" y="572" fill="#4de5bb" font-size="19" font-weight="600" text-anchor="end">0.000</text>
+<rect x="332.00" y="591.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="591.00" width="62.84" height="12.00" rx="6.0" fill="#ffbd69"/>
+<text x="818" y="603" fill="#ffbd69" font-size="19" font-weight="600" text-anchor="end">+0.266</text>
+<text x="44" y="679" fill="#f0f6fc" font-size="23" font-weight="600" text-anchor="start">超调</text>
+<text x="44" y="708" fill="#afc0d3" font-size="17" font-weight="400" text-anchor="start">Overshoot  ·  °</text>
+<line x1="332.00" y1="625.00" x2="818.00" y2="625.00" stroke="#33404f" stroke-width="1"/>
+<rect x="332.00" y="648.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<circle cx="332.00" cy="654.00" r="6.0" fill="#69b8ff" fill-opacity="1"/>
+<text x="818" y="660" fill="#69b8ff" font-size="19" font-weight="600" text-anchor="end">0.00</text>
+<rect x="332.00" y="679.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<circle cx="332.00" cy="685.00" r="6.0" fill="#4de5bb" fill-opacity="1"/>
+<text x="818" y="691" fill="#4de5bb" font-size="19" font-weight="600" text-anchor="end">0.00</text>
+<rect x="332.00" y="710.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="710.00" width="204.12" height="12.00" rx="6.0" fill="#ffbd69"/>
+<text x="818" y="722" fill="#ffbd69" font-size="19" font-weight="600" text-anchor="end">0.27</text>
+<text x="44" y="798" fill="#f0f6fc" font-size="23" font-weight="600" text-anchor="start">峰值电流</text>
+<text x="44" y="827" fill="#afc0d3" font-size="17" font-weight="400" text-anchor="start">Peak current  ·  A</text>
+<line x1="332.00" y1="744.00" x2="818.00" y2="744.00" stroke="#33404f" stroke-width="1"/>
+<rect x="332.00" y="767.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="767.00" width="96.26" height="12.00" rx="6.0" fill="#69b8ff"/>
+<text x="818" y="779" fill="#69b8ff" font-size="19" font-weight="600" text-anchor="end">0.764</text>
+<rect x="332.00" y="798.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="798.00" width="117.81" height="12.00" rx="6.0" fill="#4de5bb"/>
+<text x="818" y="810" fill="#4de5bb" font-size="19" font-weight="600" text-anchor="end">0.935</text>
+<rect x="332.00" y="829.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="332.00" y="829.00" width="125.50" height="12.00" rx="6.0" fill="#ffbd69"/>
+<text x="818" y="841" fill="#ffbd69" font-size="19" font-weight="600" text-anchor="end">0.996</text>
+<rect x="862.00" y="203.00" width="534.00" height="665.00" rx="16" fill="#161b22"/>
+<text x="886" y="246" fill="#f0f6fc" font-size="27" font-weight="700" text-anchor="start">J3  (-6°)</text>
+<text x="1372" y="244" fill="#afc0d3" font-size="17" font-weight="400" text-anchor="end">soft   /   balanced   /   crisp</text>
+<line x1="886.00" y1="268.00" x2="1372.00" y2="268.00" stroke="#33404f" stroke-width="1"/>
+<text x="886" y="303" fill="#69b8ff" font-size="17" font-weight="400" text-anchor="start">N/A   ·   无时间记录</text>
+<rect x="886.00" y="322.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="886.00" y="322.00" width="328.10" height="12.00" rx="6.0" fill="#4de5bb"/>
+<text x="1372" y="334" fill="#4de5bb" font-size="19" font-weight="600" text-anchor="end">217</text>
+<rect x="886.00" y="353.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="886.00" y="353.00" width="140.62" height="12.00" rx="6.0" fill="#ffbd69"/>
+<text x="1372" y="365" fill="#ffbd69" font-size="19" font-weight="600" text-anchor="end">93</text>
+<line x1="886.00" y1="387.00" x2="1372.00" y2="387.00" stroke="#33404f" stroke-width="1"/>
+<text x="886" y="422" fill="#69b8ff" font-size="17" font-weight="400" text-anchor="start">N/A   ·   无时间记录</text>
+<rect x="886.00" y="441.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="886.00" y="441.00" width="322.56" height="12.00" rx="6.0" fill="#4de5bb"/>
+<text x="1372" y="453" fill="#4de5bb" font-size="19" font-weight="600" text-anchor="end">256</text>
+<rect x="886.00" y="472.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="886.00" y="472.00" width="219.24" height="12.00" rx="6.0" fill="#ffbd69"/>
+<text x="1372" y="484" fill="#ffbd69" font-size="19" font-weight="600" text-anchor="end">174</text>
+<line x1="886.00" y1="506.00" x2="1372.00" y2="506.00" stroke="#33404f" stroke-width="1"/>
+<rect x="886.00" y="529.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="886.00" y="529.00" width="364.53" height="12.00" rx="6.0" fill="#69b8ff"/>
+<text x="1372" y="541" fill="#69b8ff" font-size="19" font-weight="600" text-anchor="end">+1.543</text>
+<rect x="886.00" y="560.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="886.00" y="560.00" width="38.98" height="12.00" rx="6.0" fill="#4de5bb"/>
+<text x="1372" y="572" fill="#4de5bb" font-size="19" font-weight="600" text-anchor="end">+0.165</text>
+<rect x="886.00" y="591.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="886.00" y="591.00" width="40.40" height="12.00" rx="6.0" fill="#ffbd69"/>
+<text x="1372" y="603" fill="#ffbd69" font-size="19" font-weight="600" text-anchor="end">+0.171</text>
+<line x1="886.00" y1="625.00" x2="1372.00" y2="625.00" stroke="#33404f" stroke-width="1"/>
+<rect x="886.00" y="648.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<circle cx="886.00" cy="654.00" r="6.0" fill="#69b8ff" fill-opacity="1"/>
+<text x="1372" y="660" fill="#69b8ff" font-size="19" font-weight="600" text-anchor="end">0.00</text>
+<rect x="886.00" y="679.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<circle cx="886.00" cy="685.00" r="6.0" fill="#4de5bb" fill-opacity="1"/>
+<text x="1372" y="691" fill="#4de5bb" font-size="19" font-weight="600" text-anchor="end">0.00</text>
+<rect x="886.00" y="710.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="886.00" y="710.00" width="362.88" height="12.00" rx="6.0" fill="#ffbd69"/>
+<text x="1372" y="722" fill="#ffbd69" font-size="19" font-weight="600" text-anchor="end">0.48</text>
+<line x1="886.00" y1="744.00" x2="1372.00" y2="744.00" stroke="#33404f" stroke-width="1"/>
+<rect x="886.00" y="767.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="886.00" y="767.00" width="171.23" height="12.00" rx="6.0" fill="#69b8ff"/>
+<text x="1372" y="779" fill="#69b8ff" font-size="19" font-weight="600" text-anchor="end">1.359</text>
+<rect x="886.00" y="798.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="886.00" y="798.00" width="210.80" height="12.00" rx="6.0" fill="#4de5bb"/>
+<text x="1372" y="810" fill="#4de5bb" font-size="19" font-weight="600" text-anchor="end">1.673</text>
+<rect x="886.00" y="829.00" width="378.00" height="12.00" rx="6.0" fill="#253141"/>
+<rect x="886.00" y="829.00" width="325.71" height="12.00" rx="6.0" fill="#ffbd69"/>
+<text x="1372" y="841" fill="#ffbd69" font-size="19" font-weight="600" text-anchor="end">2.585</text>
+<line x1="44.00" y1="891.00" x2="1396.00" y2="891.00" stroke="#33404f" stroke-width="1"/>
+<text x="44" y="928" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="start">N/A 表示原始记录缺失，未按零计。J3 的 soft 终值偏差超过 ±0.5°。crisp 回稳较快，两轴均出现超调。</text>
+</g>
+</svg>

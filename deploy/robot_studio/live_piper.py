@@ -8,9 +8,10 @@ import time
 
 from deploy import piper_go_home as home
 from deploy.agilex_status import decode_piper_frame
+from .arm_sdk import _duration as _joint_duration
 from .kinematics import (
     _clip, _decode_pairs, _finite, _vector, decode_native_end_pose, decode_native_ik_joints,
-    estimate_gravity_compensation_nm, pack_mit_v3_frame,
+    estimate_gravity_compensation_nm, pack_cartesian_ctrl_frames, pack_mit_v3_frame,
 )
 
 # Shared by all hubs, including discovery, SCOUT reads and background control.
@@ -21,6 +22,15 @@ _MOTORS = range(0x251, 0x257)
 _FEEDBACK = {*_DRIVERS, *_MOTORS, *range(0x2A1, 0x2A9), *range(0x2AA, 0x2AD)}
 _TIMEOUT = 0.3
 _MIT = (0x151, bytes.fromhex("01 06 00 ad 00 00 00 00"))
+LIVE_EE_DEFAULTS = {"move_p_speed_pct": 60, "move_l_speed_pct": 50}
+# S-V1.9-1 step tests. Kd is already in wire units, unlike the drag slider.
+LIVE_MIT_PRESETS = {
+    "soft": dict(kp=[.5]*3 + [5.]*3, kd=[.04]*3 + [.40]*3),
+    "balanced": dict(kp=[1.5]*3 + [14.]*3, kd=[.08]*3 + [.65]*3),
+    "crisp": dict(kp=[3.]*3 + [26.]*3, kd=[.12]*3 + [.90]*3),
+}
+_EE_MODES = ("move_p", "move_l", "mit")
+_TIMED_MODES = (*_EE_MODES, "move_j")
 DEFAULT_DRAG_PARAMS = dict(
     kp=0.,
     kd=.10,
@@ -39,6 +49,28 @@ _DEFAULT_COULOMB_NM = (0.18, 0.25, 0.25, 0.08, 0.10, 0.05)
 _DEFAULT_VISCOUS_NM_S = (0.04, 0.06, 0.06, 0.02, 0.025, 0.015)
 # The V3 signed 12-bit Kd field truncates 0 to code 2047 (slightly negative).
 _MIN_WIRE_KD = 5. / 4095
+
+
+def pack_gripper_v3_frame(stroke_mm, effort_nm=1.0, *, enable=True):
+    stroke, effort = _finite(stroke_mm), _finite(effort_nm)
+    if not 0 <= stroke <= 100:
+        raise ValueError("夹爪行程必须为 0~100 mm")
+    if not .5 <= effort <= 3:
+        raise ValueError("夹爪力矩必须为 0.5~3.0 N·m")
+    if type(enable) is not bool:
+        raise ValueError("enable 必须为布尔值")
+    return 0x159, struct.pack(">iHBB", round(stroke * 1000), round(effort * 1000), int(enable), 0)
+
+
+def _mit_hold_frames(measured, target, preset):
+    gains = LIVE_MIT_PRESETS[preset]
+    gravity = estimate_gravity_compensation_nm(measured, payload_kg=.60)
+    for j, angle in enumerate(target):
+        cap = _JOINT_TORQUE_CAP_NM[j]
+        torque = _clip(gravity[j] * _GRAV_SCALE[j] * DEFAULT_DRAG_PARAMS["grav_gains"][j], -cap, cap)
+        frame = pack_mit_v3_frame(j + 1, math.radians(angle), 0., gains["kp"][j],
+                                  gains["kd"][j], torque, max_abs_torque_nm=cap)
+        yield frame, torque
 
 
 def _friction_coefficients():
@@ -132,6 +164,8 @@ class LivePiPERBridge:
         self._grav_calib = dict(loaded=False, model_type=None, cv_rmse_nm=None)
         self._predict_gravity = None
         self._motion = None
+        self._grip_left = 0
+        self._mit_preset = "balanced"
         self._enabling = False
         self._fault = self._alarm = None
         self._last_pose = None
@@ -167,15 +201,21 @@ class LivePiPERBridge:
         self._seen[ident] = time.monotonic()
         if ident == 0x2A1:
             self._status_count += 1
-            if self._motion and any(data[6:]):
+            if (self._motion or self._grip_left) and any(data[6:]):
                 # A later good frame in the same USB batch must not erase a fault.
                 self._fault = f"机械臂故障 0x{data[6:].hex()}"
+            elif (self._motion in _TIMED_MODES or self._grip_left) and data[1]:
+                self._fault = f"机械臂状态异常 0x{data[1]:02x}"
         if 0x2A5 <= ident <= 0x2A7:
             q = _decode_pairs(self._frames, 0x2A5)
             if q and self._fresh(_STATUS[1:]):
                 if all(lo <= x <= hi for x, (lo, hi) in zip(q, home.PIPER_H_SOFT_RANGE_DEG)):
                     self._last_pose = q
-                elif self._motion:
+                    if self._motion == "move_j":
+                        error = max(abs(a - b) for a, b in zip(self._joint_reference, q))
+                        if error > 35:
+                            self._fault = f"MOVE_J 跟踪误差过大（{error:.2f}°）"
+                elif self._motion or self._grip_left:
                     self._fault = "关节反馈越界"
 
     def _fresh(self, ids):
@@ -217,6 +257,9 @@ class LivePiPERBridge:
                 end_pose=decode_native_end_pose(frames), native_ik_joints_deg=decode_native_ik_joints(frames),
                 motor_speeds_rad_s=values(0), motor_currents_a=values(1), motor_positions_rad=values(2),
                 drag_active=self._motion == "drag" and not self._enabling,
+                joints_active=self._motion == "move_j", live_motion=self._motion,
+                ee_active=self._motion in _EE_MODES, mit_preset=self._mit_preset,
+                ee_mode=self._motion if self._motion in _EE_MODES else None,
                 home_active=self._motion == "home", enabling=self._enabling,
                 drag_params=self._params.copy(), ff_torques_nm=self._ff[:],
                 grav_calib=self._grav_calib.copy(), alarm=self._alarm,
@@ -241,6 +284,8 @@ class LivePiPERBridge:
             raise RuntimeError("电机使能反馈不完整或超时")
         if self._motion and not self._enabling and len(self._enabled()) != 6:
             raise RuntimeError("未保持六轴使能")
+        if self._motion in ("move_p", "move_l") and not self._fresh(range(0x2A2, 0x2A5)):
+            raise RuntimeError("末端位置反馈超时")
 
     def _send(self, frame, *, holding=False):
         if not holding:
@@ -264,13 +309,15 @@ class LivePiPERBridge:
         self._alarm = message
         logging.error("PiPER-H %s", message)
 
-    def _hold(self):
+    def _hold(self, *, cancel_gripper=True):
+        if cancel_gripper:
+            self._grip_left = 0
+        self._fault = None
         if not self._motion:
             return
         self._motion = None
         self._ff = [0.] * 6
         self._enabling = False
-        self._fault = None
         # On RX loss only the last valid measurement is available. Never substitute
         # the last target, a simulation pose or zeros, and never send disable.
         for attempt in range(2):
@@ -285,6 +332,11 @@ class LivePiPERBridge:
                     raise RuntimeError(self._alarm) from exc
 
     def _abort(self, exc):
+        if not self._motion:
+            self._grip_left = 0
+            self._fault = None
+            self._report(f"夹爪指令中止：{exc}")
+            return
         try:
             self._hold()
         except RuntimeError:
@@ -297,19 +349,41 @@ class LivePiPERBridge:
             # A caller cannot leave an uncontrolled MIT session by passing False.
             self._hold()
 
-    def _begin(self, motion):
+    def _begin(self, motion, *, hold_s=None, preset=None):
         if self._bus:
             self._bus.drain(self._receive)
         self._check()
+        previous_preset = self._mit_preset
+        if motion in _TIMED_MODES:
+            if self._frames[0x2A1][1]:
+                raise RuntimeError("机械臂状态异常")
+            if len(self._enabled()) != 6:
+                raise RuntimeError("请先使能六轴")
+            if motion == "mit":
+                self._mit_preset = preset
+            elif motion in ("move_p", "move_l"):
+                pose = decode_native_end_pose(self._frames)
+                if not pose or not self._fresh(range(0x2A2, 0x2A5)):
+                    raise RuntimeError("缺少有效的末端位置反馈")
+                if math.dist(pose["xyz_mm"], self._xyz) > 150:
+                    raise ValueError("末端目标距当前位置超过 150 mm")
+            if motion == "move_j":
+                self._start = self._joint_reference = self._last_pose[:]
+                self._duration = _clip(_joint_duration(self._start, self._joint_target, self._speed), 1., 15.)
+                self._t0 = time.monotonic()
+                self._hold_s, self._deadline = hold_s, None
+            else:
+                self._deadline = time.monotonic() + hold_s
         self._motion = motion
         self._alarm = None
-        self._enabling = len(self._enabled()) != 6
+        self._enabling = motion not in _TIMED_MODES and len(self._enabled()) != 6
         self._enable_deadline = time.monotonic() + 2.5
         self._next = 0
         self._step = 0
         try:
             self._advance()
         except Exception as exc:
+            self._mit_preset = previous_preset
             self._abort(exc)
             raise RuntimeError(str(exc)) from exc
 
@@ -422,6 +496,75 @@ class LivePiPERBridge:
             self._duration, self._speed = duration_s, speed_pct
             self._begin("home")
 
+    def move_joints(self, target_joints_deg, *, speed_pct=20, hold_s=2.0):
+        target = _vector(target_joints_deg, 6)
+        if any(not lo <= q <= hi for q, (lo, hi) in zip(target, home.PIPER_H_SOFT_RANGE_DEG)):
+            raise ValueError("MOVE_J 目标关节角越界")
+        if type(speed_pct) is not int or not 1 <= speed_pct <= 60:
+            raise ValueError("speed_pct 必须为 1~60 的整数")
+        if _finite(hold_s) <= 0:
+            raise ValueError("hold_s 必须大于 0")
+        with _USB_LOCK:
+            if self._motion:
+                raise RuntimeError("请先停止当前动作")
+            self._joint_target, self._speed = target, speed_pct
+            self._begin("move_j", hold_s=hold_s)
+
+    def command_gripper(self, stroke_mm, effort_nm=1.0):
+        frame = pack_gripper_v3_frame(stroke_mm, effort_nm)
+        with _USB_LOCK:
+            if self._bus:
+                self._bus.drain(self._receive)
+            self._check()
+            if self._frames[0x2A1][1]:
+                raise RuntimeError("机械臂状态异常")
+            # A new stroke supersedes pending repeats. Never sleep under the bus lock.
+            self._grip_frame, self._grip_left = frame, 3
+            self._grip_until = time.monotonic() + .3
+            try:
+                self._send_gripper()
+            except Exception as exc:
+                self._abort(exc)
+                raise RuntimeError(str(exc)) from exc
+
+    def _send_gripper(self):
+        self._send(self._grip_frame)
+        self._check()
+        self._grip_left -= 1
+        self._grip_next = time.monotonic() + .020
+
+    def move_cartesian(self, xyz_mm, rpy_deg, *, linear=False, speed_pct=None, hold_s=2.5):
+        if type(linear) is not bool:
+            raise ValueError("linear 必须为布尔值")
+        mode = "move_l" if linear else "move_p"
+        if speed_pct is None:
+            speed_pct = LIVE_EE_DEFAULTS[mode + "_speed_pct"]
+        if type(speed_pct) is not int or not 1 <= speed_pct <= 100:
+            raise ValueError("speed_pct 必须为 1~100 的整数")
+        if _finite(hold_s) <= 0:
+            raise ValueError("hold_s 必须大于 0")
+        xyz = _vector(xyz_mm, 3)
+        frames = pack_cartesian_ctrl_frames(xyz, rpy_deg)
+        with _USB_LOCK:
+            if self._motion:
+                raise RuntimeError("请先停止当前动作")
+            self._xyz, self._ee_frames, self._speed = xyz, frames, speed_pct
+            self._begin(mode, hold_s=hold_s)
+
+    def move_mit_hold(self, target_joints_deg, *, preset="balanced", hold_s=2.0):
+        if not isinstance(preset, str) or preset not in LIVE_MIT_PRESETS:
+            raise ValueError("未知 MIT 档位")
+        if _finite(hold_s) <= 0:
+            raise ValueError("hold_s 必须大于 0")
+        target = _vector(target_joints_deg, 6)
+        if any(not lo <= q <= hi for q, (lo, hi) in zip(target, home.PIPER_H_SOFT_RANGE_DEG)):
+            raise ValueError("MIT 目标关节角越界")
+        with _USB_LOCK:
+            if self._motion:
+                raise RuntimeError("请先停止当前动作")
+            self._mit_target = target
+            self._begin("mit", hold_s=hold_s, preset=preset)
+
     def _drag_batch(self):
         q, p = self._last_pose, self._params
         gg_6 = p.get("grav_gains", [p["grav_gain"]] * 6)
@@ -450,6 +593,28 @@ class LivePiPERBridge:
                                          kd_wire, torque, max_abs_torque_nm=cap))
             self._ff[j] = torque
 
+    def _advance_joints(self, now):
+        progress = (now - self._t0) / self._duration
+        target = home.interpolate_joints(self._start, self._joint_target, progress)
+        error = max(abs(a - b) for a, b in zip(target, self._last_pose))
+        if error > 35:
+            raise RuntimeError(f"MOVE_J 跟踪误差过大（{error:.2f}°）")
+        if self._deadline is None:
+            if progress >= 1 and error < 1:
+                self._deadline = now + self._hold_s
+            elif now > self._t0 + self._duration + 2.5:
+                raise RuntimeError(f"MOVE_J 收敛超时（{error:.2f}°）")
+        elif now >= self._deadline:
+            self._hold(cancel_gripper=False)
+            return
+        self._joint_reference = target
+        if self._step % 12 == 0:
+            self._send((0x151, bytes([1, 1, self._speed, 0, 0, 0, 0, 0])))
+        for frame in home.pack_joint_ctrl_frames(target):
+            self._send(frame)
+        self._check()
+        self._next = min(now + .04, self._deadline) if self._deadline else now + .04
+
     def _advance(self):
         self._check()
         now = time.monotonic()
@@ -466,7 +631,28 @@ class LivePiPERBridge:
         elif now < self._next:
             return
 
-        if self._motion == "drag":
+        if self._motion == "move_j":
+            self._advance_joints(now)
+        elif self._motion in _EE_MODES:
+            if self._step and now >= self._deadline:
+                self._hold(cancel_gripper=False)
+                return
+            if self._motion == "mit":
+                if self._step == 0:
+                    self._send(_MIT)
+                batch = _mit_hold_frames(self._last_pose, self._mit_target, self._mit_preset)
+                for j, (frame, torque) in enumerate(batch):
+                    self._send(frame)
+                    self._ff[j] = torque
+            else:
+                # Let the firmware plan the path. Refresh the same endpoint at 40 Hz.
+                if self._step == 0:
+                    mode = 2 if self._motion == "move_l" else 0
+                    self._send((0x151, bytes([1, mode, self._speed, 0, 0, 0, 0, 0])))
+                for frame in self._ee_frames:
+                    self._send(frame)
+            self._next = min(now + .025, self._deadline)
+        elif self._motion == "drag":
             if self._step == 0:
                 self._send(_MIT)
             self._drag_batch()
@@ -496,13 +682,20 @@ class LivePiPERBridge:
                 if self._closed.is_set():
                     return
                 try:
-                    if self._motion:
+                    if self._motion or self._grip_left:
                         self._check()  # Detect a long scheduling gap before draining queued frames.
                     self._bus.drain(self._receive)
                     if self._motion:
                         self._advance()
+                    if self._grip_left:
+                        self._check()
+                        now = time.monotonic()
+                        if now >= self._grip_until:
+                            self._grip_left = 0
+                        elif now >= self._grip_next:
+                            self._send_gripper()
                 except Exception as exc:
-                    if self._motion:
+                    if self._motion or self._grip_left:
                         self._abort(exc)
                     else:
                         self._report(f"USB-CAN 读取失败：{exc}")

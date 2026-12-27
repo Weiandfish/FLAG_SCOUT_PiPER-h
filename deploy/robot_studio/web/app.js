@@ -42,8 +42,8 @@ all('[data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', icon(el.dat
 
 let state = null, online = false, lastOK = 0, pendingStop = false;
 const units = [
-  {name: 'UNIT-0', armId: 'arm_0', baseId: 'base_0', slot: '实机槽'},
-  {name: 'UNIT-1', armId: 'arm_1', baseId: 'base_1', slot: '预留槽'}
+  {name: 'UNIT-0', armId: 'arm_0', baseId: 'base_0', slot: '实机槽', targets: {}},
+  {name: 'UNIT-1', armId: 'arm_1', baseId: 'base_1', slot: '预留槽', targets: {}}
 ];
 let unit = units[0], tab = 'pose';
 let linear = false, dirty = false, editingSeek = false, paused = null;
@@ -152,6 +152,21 @@ function renderSafety() {
   // Opening the teaching card is always available, including in read-only mode.
   all('[data-permit="arm"], [data-mode]:not([data-mode="drag_gravity"])').forEach(el =>
     el.disabled = !armReady() || !!arm()?.stopped);
+  const live = unit.armId === 'arm_0' && state?.armed && state.allow_live_arm && !arm()?.simulated && playable();
+  const native = $('nativeIK').checked;
+  const path = tab === 'joints' ? 'MOVE_J' : linear ? 'MOVE_L' : 'MOVE_P';
+  set('positionAction', tab === 'pose' && !native ? '预览离线 IK' : live ? '真机执行 ' + path : '发送目标');
+  set('sendGrip', live ? '真机执行夹爪' : '应用夹爪');
+  const target = unit.targets[tab];
+  const pending = target?.at === null;
+  if ((tab === 'pose' && armBusy()) || pending) $('sendPosition').disabled = true;
+  if (pending) $('sendGrip').disabled = true;
+  $('targetBar').hidden = !target;
+  $('object').parentElement.hidden = !!target;
+  $('sync').hidden = !!target;
+  $('syncTarget').disabled = pending || !fresh() || !arm()?.connected;
+  set('targetStatus', pending ? '提交中…' : dirty ? '正在编辑' : '目标已下发');
+  renderPresets(live);
   renderDrag();
   all('[data-permit="base"], [data-wheel], [data-drive], #resetPose, #preset').forEach(el => el.disabled = !baseReady());
   all('[data-macro]').forEach(el => el.disabled = !canControl() ||
@@ -238,6 +253,7 @@ function openTab(next, reset = false, selectDrag = false) {
   $('enable').hidden = driving();
   $('resetPose').hidden = !driving();
   $('speed').hidden = $('sendPosition').hidden = !['joints','pose'].includes(next);
+  $('speedHint').hidden = next !== 'pose';
   if (reset || changed) {
     $('controls').scrollTop = 0;
     resetInputs();
@@ -276,7 +292,10 @@ for (const [mode, [name, symbol, target, info]] of Object.entries(modes)) {
         !await modal(name, '请先支撑机械臂并确认已完成力矩方向、限幅和负载验证。', true)) return;
     if (unit !== selected || !await armCommand('mode', {mode}) || selected !== unit) return;
     openTab(target, true);
-    if (target === 'pose') chooseLinear(mode === 'move_l');
+    if (target === 'pose') {
+      chooseLinear(mode === 'move_l');
+      renderSafety();
+    }
   };
   $('modes').append(el);
   if (target === 'force') {
@@ -365,9 +384,9 @@ six(i => {
   $('gravity').insertAdjacentHTML('beforeend', `<div>J${i+1}<b id="nm${i}"></b><i id="bar${i}"></i></div>`);
   $('mitAxis').add(new Option('J' + (i+1), i));
 });
-slider('speed','speedPct','速度 %',1,100,1,20);
+slider('speed','speedPct','速度 %',1,100,1,60);
 slider('gains','kp','Kp',0,500,.1,6);
-slider('gains','kd','Kd',.05,5,.05,.8);
+slider('gains','kd','Kd',.04,5,.01,.8);
 slider('gains','torque_ff_nm','τ_ff N·m',-4,4,.01,0);
 slider('gains','dq_des','dq_des rad/s',-1,1,.01,0);
 slider('gripSettings','stroke','行程 mm',0,100,.1,0);
@@ -589,11 +608,89 @@ function renderDrag() {
 }
 resetDrag();
 
+function armBusy() {
+  const a = arm();
+  return !!unit.pendingMotion || unit.motionAck?.ee_active || a?.ee_active || a?.home_active ||
+    a?.drag_active || dragPending?.key === unit.armId;
+}
+async function submitMotion(action, body) {
+  if (armBusy() || arm()?.stopped) return;
+  const selected = unit;
+  selected.pendingMotion = action;
+  renderSafety();
+  try {
+    const result = await armCommand(action, body);
+    if (result) {
+      // A poll already in flight can still contain the previous preset and idle flag.
+      selected.motionAck = {at: performance.now(), ee_active: result.ee_active};
+      if (action === 'mit_preset') selected.submittedPreset = result.mit_preset ?? body.preset;
+    }
+    return result;
+  } finally {
+    delete selected.pendingMotion;
+    renderSafety();
+  }
+}
 function chooseLinear(next) {
   linear = next;
-  all('[data-linear]').forEach(el => el.classList.toggle('on', !!+el.dataset.linear === next));
+  const speed = linear ? 50 : 60;
+  adjust('speedPct', speed);
+  set('speedAdvice', '推荐 ' + speed + '%');
+  set('speedMetric', linear ? '+X 35 mm · 直线偏离 2.86 mm' : '末端误差 · 实测 0.25–0.46 mm');
+  all('[data-linear]').forEach(el => {
+    const selected = !!+el.dataset.linear === next;
+    el.classList.toggle('on', selected);
+    el.setAttribute('aria-pressed', selected);
+  });
 }
-all('[data-linear]').forEach(el => el.onclick = () => { dirty = true; chooseLinear(!!+el.dataset.linear); });
+all('[data-linear]').forEach(el => el.onclick = () => {
+  const next = !!+el.dataset.linear;
+  if (linear === next) return;
+  dirty = true;
+  chooseLinear(next);
+  renderSafety();
+});
+$('nativeIK').onchange = () => { renderSafety(); renderArm(); };
+
+// PiPER-H step tests, grouped as J1–J3 and J4–J6. These are preset references,
+// independent of both the manual MIT editor and drag teaching.
+const mitPresets = {
+  soft:     [[0.5, 0.04], [5.0, 0.40]],
+  balanced: [[1.5, 0.08], [14.0, 0.65]],
+  crisp:    [[3.0, 0.12], [26.0, 0.90]]
+};
+const presetButtons = all('[data-mit-preset]');
+const gainPair = ([kp, kd]) => fmt(kp, 1) + ' / ' + fmt(kd, 2);
+function renderPresets(live) {
+  const pending = unit.pendingMotion === 'mit_preset';
+  const submitted = playable() && unit.submittedPreset;
+  const reported = arm()?.mit_preset;
+  const preset = submitted || reported;
+  const profile = Object.hasOwn(mitPresets, preset) ? mitPresets[preset] : null;
+  const disabled = !armReady() || arm()?.stopped || armBusy();
+  for (const button of presetButtons) {
+    const selected = button.dataset.mitPreset === preset;
+    button.disabled = disabled;
+    button.classList.toggle('on', selected);
+    button.setAttribute('aria-pressed', selected);
+  }
+  set('mitPresetStatus', pending ? '提交中…' : !fresh() ? '离线' :
+    arm()?.ee_active ? (arm().mode === 'mit' ? 'MIT 运行中' : '末端运行中') :
+    live && !disabled ? '点击即真机保持' : !profile ? '未回报' : submitted ? '已提交' : '已回读');
+  set('mitProximal', profile ? gainPair(profile[0]) : '—');
+  set('mitDistal', profile ? gainPair(profile[1]) : '—');
+}
+for (const button of presetButtons) {
+  const preset = button.dataset.mitPreset;
+  const [proximal, distal] = mitPresets[preset];
+  button.title = 'Kp / Kd · J1–J3 ' + gainPair(proximal) + ' · J4–J6 ' + gainPair(distal);
+  button.onclick = async () => {
+    if (button.disabled) return;
+    const selected = unit;
+    const result = await submitMotion('mit_preset', {preset});
+    if (selected === unit && result?.preview_only) notify(unit.name + ' · MIT 预设仅预览');
+  };
+}
 function syncGains() {
   const params = arm()?.mit_params;
   if (!params) return;
@@ -604,13 +701,67 @@ function syncGains() {
     const v = Array.isArray(params[id]) ? params[id][+$('mitAxis').value] : params[id];
     const lock = fixed && ['kp','dq_des'].includes(id);
     $(id).disabled = $(id + 'Range').disabled = lock;
-    adjust(id, lock ? 0 : v, id === 'kd' ? [fixed ? .2 : .05, 5] : null);
+    adjust(id, lock ? 0 : v, id === 'kd' ? [fixed ? .2 : .04, 5] : null);
   }
 }
 $('mitAxis').onchange = syncGains;
+
+function motionMode(a) {
+  if (a.joints_active) return 'move_j';
+  if (a.ee_active) return a.ee_mode || a.live_motion || a.mode;
+  if (a.home_active) return 'home';
+  if (a.drag_active) return 'drag';
+  return a.live_motion;
+}
+function motionLabel(mode) {
+  if (!mode) return '待机';
+  const names = {home: '回零', drag: '拖动示教', gripper: '夹爪', joints: 'MOVE_J'};
+  return (names[mode] || String(mode).toUpperCase()) + ' 运行中';
+}
+
+// Track the submitted values separately from both measured feedback and subsequent edits.
+async function submitTarget(action, body) {
+  const selected = unit, panel = tab;
+  const target = {body, at: null, seenMotion: false};
+  selected.targets[panel] = target;
+  dirty = false;
+  renderSafety();
+  const result = action === 'cartesian' ? await submitMotion(action, body) : await armCommand(action, body);
+  if (selected.targets[panel] !== target) return;
+  const visible = selected === unit && tab === panel;
+  if (result?.preview_only === false) {
+    target.at = performance.now();
+  } else {
+    delete selected.targets[panel];
+    if (!result && visible) dirty = true;
+  }
+  if (!visible) return;
+  renderSafety();
+  if (!result) return;
+  if (panel === 'grip') notify(result.preview_only ? '夹爪目标仅预览' : '夹爪指令已下发，请核对实测行程');
+  else notify(unit.name + (result.preview_only ? ' · 目标仅预览' : ' · 目标已提交，请核对反馈'));
+}
+function updateTargets(u, start) {
+  const a = state.arms[u.armId];
+  if (state.estop_active || state.replay.active || a.stopped) {
+    u.targets = {};
+    return;
+  }
+  for (const [panel, target] of Object.entries(u.targets)) {
+    // A request started before acknowledgement may still report the previous idle state.
+    if (target.at === null || start < target.at) continue;
+    if (!state.armed || a.simulated) delete u.targets[panel];
+    else if (motionMode(a)) target.seenMotion = true;
+    // Fast gripper commands can finish between polls. Allow feedback to catch up
+    // when no active frame was observed, including on older servers without live_motion.
+    else if (target.seenMotion || start - target.at >= 900) delete u.targets[panel];
+  }
+}
+
 // These preferences have no corresponding feedback fields in /api/state.
 function resetInputs() {
   dirty = false;
+  if (tab === 'pose') chooseLinear(unit.targets.pose?.body.linear ?? (arm()?.mode === 'move_l'));
   $('nativeIK').checked = true;
   $('stepMM').value = $('stepDeg').value = '1';
   $('mitAxis').value = '0';
@@ -620,16 +771,18 @@ function resetInputs() {
 function syncInputs(current = false) {
   const a = arm(), b = base();
   if (!a || !b) return;
-  const q = current ? a.joints_deg : a.target_joints_deg;
-  const pose = [...a.end_pose.xyz_mm, ...a.end_pose.rpy_deg];
+  const body = current ? null : unit.targets[tab]?.body;
+  const q = current ? a.joints_deg : body?.joints_deg ?? a.target_joints_deg;
+  const pose = body?.xyz_mm ? [...body.xyz_mm, ...body.rpy_deg] : [...a.end_pose.xyz_mm, ...a.end_pose.rpy_deg];
   six(i => {
     adjust('q' + i, q[i], a.limits_deg[i]);
     $('p' + i).value = fmt(pose[i], 3);
   });
-  adjust('speedPct', a.speed_pct);
-  chooseLinear(a.mode === 'move_l');
+  if (body?.speed_pct != null) adjust('speedPct', body.speed_pct);
+  else if (tab === 'joints') adjust('speedPct', a.speed_pct);
   syncGains();
-  adjust('stroke', a.target_gripper_mm, a.gripper_range_mm);
+  adjust('stroke', current ? a.gripper_mm : body?.stroke_mm ?? a.target_gripper_mm, a.gripper_range_mm);
+  if (body?.effort_nm != null) adjust('effort', body.effort_nm);
   $('preset').value = b.preset;
   if (b.orbit_params) {
     const p = b.orbit_params;
@@ -639,7 +792,12 @@ function syncInputs(current = false) {
     $('direction').value = p.direction === 'cw' || clockwise ? 'cw' : 'ccw';
   }
 }
-$('sync').onclick = () => { syncInputs(true); dirty = true; };
+$('sync').onclick = $('syncTarget').onclick = () => {
+  delete unit.targets[tab];
+  syncInputs(true);
+  dirty = true;
+  render();
+};
 $('enable').onclick = () => armCommand('enable', {enable: !arm().enabled});
 $('home').onclick = $('zero').onclick = async () => {
   releaseDrive();
@@ -648,15 +806,12 @@ $('home').onclick = $('zero').onclick = async () => {
       !await modal('回零 ' + slotName(unit.armId), '确认机械臂有足够净空，已检查零位和机械限位。', true)) return;
   if (await armCommand('home', {duration_s: 8, speed_pct: 15}) && selected === unit) dirty = false;
 };
-$('sendPosition').onclick = async () => {
-  if (!valid(tab,'speed')) return;
-  const selected = unit;
+$('sendPosition').onclick = () => {
+  if ($('sendPosition').disabled || !valid(tab,'speed')) return;
   const speed_pct = value('speedPct');
+  if (tab === 'joints') return submitTarget('joints', {joints_deg: six(i => value('q' + i)), speed_pct});
   const positions = six(i => value('p' + i));
-  const result = tab === 'joints' ?
-    await armCommand('joints', {joints_deg: six(i => value('q' + i)), speed_pct}) :
-    await armCommand('cartesian', {xyz_mm: positions.slice(0,3), rpy_deg: positions.slice(3), linear, use_native_ik: $('nativeIK').checked, speed_pct});
-  if (result && selected === unit) { dirty = false; notify(unit.name + ' · 目标已提交，请核对反馈'); }
+  return submitTarget('cartesian', {xyz_mm: positions.slice(0,3), rpy_deg: positions.slice(3), linear, use_native_ik: $('nativeIK').checked, speed_pct});
 };
 $('preview').onclick = async () => {
   const selected = unit;
@@ -672,7 +827,11 @@ $('sendMIT').onclick = async () => {
     const previous = arm().mit_params[id];
     params[id] = Array.isArray(previous) ? previous.map((v,i) => i === +$('mitAxis').value ? value(id) : v) : value(id);
   }
-  if (await armCommand('mit', params) && selected === unit) { dirty = false; notify(unit.name + ' · 已提交 MIT 参数'); }
+  if (await armCommand('mit', params) && selected === unit) {
+    delete unit.submittedPreset;
+    dirty = false;
+    notify(unit.name + ' · 已提交 MIT 参数');
+  }
 };
 all('[data-grip]').forEach(el => el.onclick = () => {
   const [lo, hi] = arm()?.gripper_range_mm || [0,100];
@@ -680,10 +839,9 @@ all('[data-grip]').forEach(el => el.onclick = () => {
   renderClaw();
   dirty = true;
 });
-$('sendGrip').onclick = async () => {
-  const selected = unit;
-  if (valid('gripSettings') && await armCommand('gripper', {stroke_mm: value('stroke'), effort_nm: value('effort')})
-      && selected === unit) dirty = false;
+$('sendGrip').onclick = () => {
+  if ($('sendGrip').disabled || !valid('gripSettings')) return;
+  return submitTarget('gripper', {stroke_mm: value('stroke'), effort_nm: value('effort')});
 };
 
 function renderClaw() {
@@ -700,7 +858,15 @@ function renderArm() {
   set('enable', a.enabled ? '已使能 · 关闭' : a.stopped ? '重新使能' : '使能');
   $('enable').classList.toggle('on', a.enabled);
   const pose = [...a.end_pose.xyz_mm, ...a.end_pose.rpy_deg];
-  set('ikStatus', !online ? '离线' : vector(a.native_ik_joints_deg) ? '已收到反馈' : '暂无反馈');
+  const feedback = fresh() && (a.connected || a.simulated);
+  const ik = feedback && vector(a.native_ik_joints_deg);
+  set('ikStatus', !feedback ? '离线' : !$('nativeIK').checked ? '已关闭' : ik ? '已反馈' : '等待反馈');
+  $('ikStatus').classList.toggle('on', !!ik && $('nativeIK').checked);
+  const motion = feedback && !stopped() && !a.stopped && motionMode(a);
+  $('jointStatus').hidden = !unit.targets.joints || motion !== 'move_j';
+  $('eeStatus').hidden = !feedback || stopped() || a.stopped || (!motion && typeof a.ee_active !== 'boolean');
+  $('eeStatus').classList.toggle('on', !!motion);
+  set('eeStatus', motion ? motionLabel(motion) : '末端待机');
   const maxTorque = Math.max(.1, ...a.gravity_comp_nm.map(Math.abs));
   six(i => {
     set('now' + i, fmt(pose[i], 2));
@@ -1032,11 +1198,20 @@ function renderStage() {
   ['X','Y','Z'].forEach((key,i) => set('tcp' + key, fmt(a?.end_pose.xyz_mm[i])));
   set('gripMM', fmt(a?.gripper_mm));
   for (const key of ['vx','vy','wz']) set(key, fmt(b?.cmd_vel[key], 2));
-  set('voltage', fmt(b?.battery_voltage_v));
+  const baseOnline = fresh() && (b?.connected || b?.simulated);
+  const code = baseOnline && b.fault_code != null ? Number(b.fault_code) : NaN;
+  set('voltage', baseOnline ? fmt(b.battery_voltage_v) : '—');
+  set('faultCode', Number.isInteger(code) ? '0x' + code.toString(16).padStart(4, '0') : '—');
+  $('faultCode').classList.toggle('fault', !!code);
+  $('faultCode').title = ['底盘故障码', ...(b?.fault_bits || [])].join(' · ');
+  const armOnline = fresh() && (a?.connected || a?.simulated);
+  const motion = armOnline && !stopped() && !a.stopped && motionMode(a);
+  set('liveMotion', !armOnline ? '离线' : stopped() ? '急停' : a.stopped ? '停止' : motionLabel(motion));
+  $('liveMotion').classList.toggle('on', !!motion);
   if (!scene || !a || !b) return;
   try {
     const frozen = !online || paused || state.replay.paused;
-    const target = tab === 'joints' && dirty ? six(i => value('q' + i)) : null;
+    const target = tab === 'joints' && (dirty || unit.targets.joints) ? six(i => value('q' + i)) : null;
     scene.update({
       arm: vector(target) ? {...a, target_joints_deg: target} : a,
       base: frozen ? {...b, cmd_vel: neutral} : b,
@@ -1063,21 +1238,34 @@ async function poll() {
       throw Error('单元状态不完整');
     }
     if (next.estop_active) { pendingStop = false; paused = null; }
+    const mode = next.arms[unit.armId].mode;
+    const modeChanged = arm()?.mode !== mode;
     const reset = !online || state.replay.active !== next.replay.active ||
-      state.estop_active !== next.estop_active || arm()?.mode !== next.arms[unit.armId].mode ||
+      state.estop_active !== next.estop_active || (tab !== 'pose' && modeChanged) ||
       base()?.drive_mode !== next.bases[unit.baseId].drive_mode || base()?.wheels !== next.bases[unit.baseId].wheels;
     if (state?.recording.active && !next.recording.active) library(next.recording.name);
     if ((dragActive() && !next.arms[unit.armId].drag_active) || (!state?.estop_active && next.estop_active) ||
         state?.replay.active !== next.replay.active) resetDrag();
     state = next;
+    for (const u of units) {
+      updateTargets(u, start);
+      if (start < u.motionAck?.at) continue;
+      delete u.motionAck;
+      if (next.arms[u.armId].mit_preset != null || !online || next.estop_active) delete u.submittedPreset;
+    }
     online = true;
     lastOK = performance.now();
     if (calibPendingSince !== null && start >= calibPendingSince) calibPendingSince = null;
     syncDrag(start);
     set('latency', 'API · ' + Math.round(lastOK-start) + ' ms');
     if (!libraryLoaded) library();
-    if (reset) resetInputs();
-    else if (!dirty && !document.activeElement.matches('#controls input, #controls select')) syncInputs();
+    if (reset && !unit.targets[tab]) resetInputs();
+    else if (!unit.targets[tab] && !dirty && !document.activeElement.matches('#controls input, #controls select')) {
+      // Returning to MOVE_J after completion must not reset the chosen path or speed.
+      if (tab === 'pose' && modeChanged && ['move_p', 'move_l'].includes(mode) && linear !== (mode === 'move_l'))
+        chooseLinear(mode === 'move_l');
+      syncInputs();
+    }
   } catch (err) {
     online = false;
     libraryLoaded = false;

@@ -55,7 +55,18 @@
     <div id="viewport"></div>
     <div id="sceneError" role="status" hidden></div>
     <div class="hud">
-      <div id="model" data-icon="box"><strong id="unitName">UNIT-0</strong><span>PiPER-H / SCOUT MINI</span></div>
+      <div id="model" data-icon="box">
+        <strong id="unitName">UNIT-0</strong>
+        <div id="diagnostics" aria-label="单元运行状态">
+          <span>PiPER-H</span>
+          <b id="liveMotion" role="status">—</b>
+          <span>SCOUT MINI</span>
+          <div class="row">
+            <span data-icon="battery" title="底盘电压"><b id="voltage">—</b> V</span>
+            <b id="faultCode" title="底盘故障码">—</b>
+          </div>
+        </div>
+      </div>
       <div class="seg" id="views" aria-label="相机视角">
         <button data-view="iso" class="on">等轴</button>
         <button data-view="side">侧视</button>
@@ -68,12 +79,15 @@
       <span title="TCP · X / Y / Z (mm)">TCP <i>X</i><b id="tcpX">—</b> <i>Y</i><b id="tcpY">—</b> <i>Z</i><b id="tcpZ">—</b> mm</span>
       <span>夹爪 <b id="gripMM">—</b> mm</span>
       <span title="指令速度 · vx / vy (m/s) · wz (rad/s)">vx <b id="vx">—</b> vy <b id="vy">—</b> wz <b id="wz">—</b></span>
-      <span data-icon="battery" title="底盘电压"><b id="voltage">—</b> V</span>
     </div>
   </section>
   <section id="drawer">
     <div class="bar">
       <h2 data-icon="tune">操控台 <small id="object"></small></h2>
+      <div id="targetBar" class="row" hidden>
+        <small id="targetStatus" role="status"></small>
+        <button id="syncTarget" title="用当前实测值更新输入框，不发送指令">同步当前位置</button>
+      </div>
       <button id="enable" disabled>使能</button>
       <button id="resetPose" hidden>重置里程</button>
     </div>
@@ -89,8 +103,9 @@
         <div class="seg"><button data-linear="0" class="on">MOVE_P 位姿</button><button data-linear="1">MOVE_L 直线</button></div>
         <div id="coords"></div>
         <div class="ik row">
-          <label><input type="checkbox" id="nativeIK" checked>固件原生 IK</label>
+          <label><input type="checkbox" id="nativeIK" checked>原生 IK</label>
           <small id="ikStatus">等待反馈</small>
+          <small id="eeStatus" role="status" hidden></small>
         </div>
       </article>
       <article id="force" hidden>
@@ -143,6 +158,18 @@
           </div>
         </section>
         <div id="forceModes" class="seg"></div>
+        <section id="mitPresets" aria-labelledby="mitPresetTitle">
+          <h3 id="mitPresetTitle">实测预设 <small>Kp / Kd</small><small id="mitPresetStatus" role="status"></small></h3>
+          <div class="presetPills">
+            <button data-mit-preset="soft" disabled>柔顺 <small>Soft</small></button>
+            <button data-mit-preset="balanced" disabled>均衡 <small>Balanced ★</small></button>
+            <button data-mit-preset="crisp" disabled>高响应 <small>Crisp</small></button>
+          </div>
+          <div class="presetReadout">
+            <span>J1–J3 <b id="mitProximal">—</b></span>
+            <span>J4–J6 <b id="mitDistal">—</b></span>
+          </div>
+        </section>
         <h3>MIT 参数 <small id="gainScope">全关节</small><select id="mitAxis" hidden aria-label="MIT 关节"></select></h3>
         <div id="gains"></div>
         <h3>重力补偿 <small>模型估计 · N·m</small></h3>
@@ -155,7 +182,7 @@
         <div id="claw"><i></i><output id="gripTarget"></output><i></i></div>
         <div id="gripSettings"></div>
         <div class="row"><button data-grip="1">全开</button><button data-grip="0.5">半开</button><button data-grip="0">闭合</button></div>
-        <button id="sendGrip" class="primary" data-permit="arm" disabled>发送夹爪目标</button>
+        <button id="sendGrip" class="primary" data-permit="arm" disabled>应用夹爪</button>
       </article>
       <article id="drive" hidden>
         <div class="row">
@@ -178,7 +205,10 @@
         <small id="odometry"></small>
       </article>
       <article id="joints" hidden>
-        <h3>关节目标 <small>J1 – J6 · °</small><button id="sync" data-icon="sync">读取当前</button></h3>
+        <h3>关节目标 <small>J1 – J6 · °</small>
+          <small id="jointStatus" role="status" hidden>MOVE_J 运行中</small>
+          <button id="sync" data-icon="sync">读取当前</button>
+        </h3>
         <div id="axes"></div>
         <details>
           <summary>关节反馈 / 原生 IK · °</summary>
@@ -189,8 +219,10 @@
           <button id="zero" data-permit="arm" disabled>归零</button>
         </div>
       </article>
-      <div id="speed"></div>
-      <button id="sendPosition" class="primary" data-icon="send" data-permit="arm" disabled>发送目标</button>
+      <div id="speed">
+        <small id="speedHint"><b id="speedAdvice"></b><span id="speedMetric"></span></small>
+      </div>
+      <button id="sendPosition" class="primary" data-icon="send" data-permit="arm" disabled><span id="positionAction">发送目标</span></button>
     </div>
   </section>
 </main>

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="780" viewBox="0 0 1440 780" role="img" aria-labelledby="title desc">
+<title id="title">SCOUT MINI · 四向脉冲响应    /    Drive &amp; turn</title><desc id="desc">标准轮   vy=0（起止）    ·    柱长为速度绝对值，指令数字保留方向。实测峰值为幅值，停稳值取停止段末帧。</desc>
+<g font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0.00" y="0.00" width="1440.00" height="780.00" rx="0" fill="#0d1117"/>
+<rect x="44.00" y="30.00" width="6.00" height="18.00" rx="2" fill="#4de5bb"/>
+<text x="62" y="45" fill="#4de5bb" font-size="17" font-weight="700" text-anchor="start">04   /   SCOUT MINI     •     BENCHMARK</text>
+<text x="44" y="96" fill="#f0f6fc" font-size="36" font-weight="700" text-anchor="start">四向脉冲响应    /    Drive &amp; turn</text>
+<text x="44" y="132" fill="#afc0d3" font-size="19" font-weight="400" text-anchor="start">标准轮   vy=0（起止）    ·    柱长为速度绝对值，指令数字保留方向。实测峰值为幅值，停稳值取停止段末帧。</text>
+<rect x="1180.00" y="26.00" width="216.00" height="38.00" rx="8" fill="#12342f"/>
+<text x="1288" y="51" fill="#4de5bb" font-size="17" font-weight="700" text-anchor="middle">[REAL HARDWARE]</text>
+<text x="1396" y="96" fill="#afc0d3" font-size="19" font-weight="600" text-anchor="end">2026-12-27</text>
+<circle cx="50.00" cy="171.00" r="6" fill="#69b8ff" fill-opacity="1"/>
+<text x="66" y="177" fill="#69b8ff" font-size="18" font-weight="600" text-anchor="start">指令  Command</text>
+<circle cx="268.00" cy="171.00" r="6" fill="#4de5bb" fill-opacity="1"/>
+<text x="284" y="177" fill="#4de5bb" font-size="18" font-weight="600" text-anchor="start">实测峰值  |Peak|</text>
+<circle cx="524.00" cy="171.00" r="6" fill="#ffbd69" fill-opacity="1"/>
+<text x="540" y="177" fill="#ffbd69" font-size="18" font-weight="600" text-anchor="start">停稳  End</text>
+<text x="1396" y="177" fill="#4de5bb" font-size="20" font-weight="600" text-anchor="end">27.8 V     /     err=0x0000</text>
+<rect x="44.00" y="204.00" width="666.00" height="494.00" rx="16" fill="#161b22"/>
+<text x="68" y="248" fill="#f0f6fc" font-size="25" font-weight="600" text-anchor="start">直行  /  Translation</text>
+<text x="684" y="248" fill="#afc0d3" font-size="20" font-weight="600" text-anchor="end">vx   /   m/s</text>
+<line x1="68.00" y1="272.00" x2="684.00" y2="272.00" stroke="#33404f" stroke-width="1"/>
+<text x="68" y="310" fill="#f0f6fc" font-size="21" font-weight="600" text-anchor="start">前进  Forward</text>
+<text x="684" y="310" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="end">0.6 s    ·    n = 25</text>
+<text x="68" y="356" fill="#69b8ff" font-size="17" font-weight="600" text-anchor="start">CMD</text>
+<rect x="154.00" y="342.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<rect x="154.00" y="342.00" width="291.43" height="16.00" rx="8.0" fill="#69b8ff"/>
+<text x="684" y="357" fill="#69b8ff" font-size="22" font-weight="600" text-anchor="end">+0.100</text>
+<text x="68" y="398" fill="#4de5bb" font-size="17" font-weight="600" text-anchor="start">PEAK</text>
+<rect x="154.00" y="384.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<rect x="154.00" y="384.00" width="279.77" height="16.00" rx="8.0" fill="#4de5bb"/>
+<text x="684" y="399" fill="#4de5bb" font-size="22" font-weight="600" text-anchor="end">0.096</text>
+<text x="68" y="440" fill="#ffbd69" font-size="17" font-weight="600" text-anchor="start">END</text>
+<rect x="154.00" y="426.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<circle cx="154.00" cy="434.00" r="8.0" fill="#ffbd69" fill-opacity="1"/>
+<text x="684" y="441" fill="#ffbd69" font-size="22" font-weight="600" text-anchor="end">0.000</text>
+<line x1="68.00" y1="482.00" x2="684.00" y2="482.00" stroke="#33404f" stroke-width="1"/>
+<text x="68" y="520" fill="#f0f6fc" font-size="21" font-weight="600" text-anchor="start">后退  Backward</text>
+<text x="684" y="520" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="end">0.6 s    ·    n = 26</text>
+<text x="68" y="566" fill="#69b8ff" font-size="17" font-weight="600" text-anchor="start">CMD</text>
+<rect x="154.00" y="552.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<rect x="154.00" y="552.00" width="291.43" height="16.00" rx="8.0" fill="#69b8ff"/>
+<text x="684" y="567" fill="#69b8ff" font-size="22" font-weight="600" text-anchor="end">-0.100</text>
+<text x="68" y="608" fill="#4de5bb" font-size="17" font-weight="600" text-anchor="start">PEAK</text>
+<rect x="154.00" y="594.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<rect x="154.00" y="594.00" width="338.06" height="16.00" rx="8.0" fill="#4de5bb"/>
+<text x="684" y="609" fill="#4de5bb" font-size="22" font-weight="600" text-anchor="end">0.116</text>
+<text x="68" y="650" fill="#ffbd69" font-size="17" font-weight="600" text-anchor="start">END</text>
+<rect x="154.00" y="636.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<circle cx="154.00" cy="644.00" r="8.0" fill="#ffbd69" fill-opacity="1"/>
+<text x="684" y="651" fill="#ffbd69" font-size="22" font-weight="600" text-anchor="end">0.000</text>
+<rect x="730.00" y="204.00" width="666.00" height="494.00" rx="16" fill="#161b22"/>
+<text x="754" y="248" fill="#f0f6fc" font-size="25" font-weight="600" text-anchor="start">转向  /  Rotation</text>
+<text x="1370" y="248" fill="#afc0d3" font-size="20" font-weight="600" text-anchor="end">wz   /   rad/s</text>
+<line x1="754.00" y1="272.00" x2="1370.00" y2="272.00" stroke="#33404f" stroke-width="1"/>
+<text x="754" y="310" fill="#f0f6fc" font-size="21" font-weight="600" text-anchor="start">左转  Left</text>
+<text x="1370" y="310" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="end">0.6 s    ·    n = 26</text>
+<text x="754" y="356" fill="#69b8ff" font-size="17" font-weight="600" text-anchor="start">CMD</text>
+<rect x="840.00" y="342.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<rect x="840.00" y="342.00" width="349.71" height="16.00" rx="8.0" fill="#69b8ff"/>
+<text x="1370" y="357" fill="#69b8ff" font-size="22" font-weight="600" text-anchor="end">+0.300</text>
+<text x="754" y="398" fill="#4de5bb" font-size="17" font-weight="600" text-anchor="start">PEAK</text>
+<rect x="840.00" y="384.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<rect x="840.00" y="384.00" width="340.39" height="16.00" rx="8.0" fill="#4de5bb"/>
+<text x="1370" y="399" fill="#4de5bb" font-size="22" font-weight="600" text-anchor="end">0.292</text>
+<text x="754" y="440" fill="#ffbd69" font-size="17" font-weight="600" text-anchor="start">END</text>
+<rect x="840.00" y="426.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<circle cx="840.00" cy="434.00" r="8.0" fill="#ffbd69" fill-opacity="1"/>
+<text x="1370" y="441" fill="#ffbd69" font-size="22" font-weight="600" text-anchor="end">0.000</text>
+<line x1="754.00" y1="482.00" x2="1370.00" y2="482.00" stroke="#33404f" stroke-width="1"/>
+<text x="754" y="520" fill="#f0f6fc" font-size="21" font-weight="600" text-anchor="start">右转  Right</text>
+<text x="1370" y="520" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="end">0.6 s    ·    n = 26</text>
+<text x="754" y="566" fill="#69b8ff" font-size="17" font-weight="600" text-anchor="start">CMD</text>
+<rect x="840.00" y="552.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<rect x="840.00" y="552.00" width="349.71" height="16.00" rx="8.0" fill="#69b8ff"/>
+<text x="1370" y="567" fill="#69b8ff" font-size="22" font-weight="600" text-anchor="end">-0.300</text>
+<text x="754" y="608" fill="#4de5bb" font-size="17" font-weight="600" text-anchor="start">PEAK</text>
+<rect x="840.00" y="594.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<rect x="840.00" y="594.00" width="340.39" height="16.00" rx="8.0" fill="#4de5bb"/>
+<text x="1370" y="609" fill="#4de5bb" font-size="22" font-weight="600" text-anchor="end">0.292</text>
+<text x="754" y="650" fill="#ffbd69" font-size="17" font-weight="600" text-anchor="start">END</text>
+<rect x="840.00" y="636.00" width="408.00" height="16.00" rx="8.0" fill="#253141"/>
+<circle cx="840.00" cy="644.00" r="8.0" fill="#ffbd69" fill-opacity="1"/>
+<text x="1370" y="651" fill="#ffbd69" font-size="22" font-weight="600" text-anchor="end">0.000</text>
+<line x1="44.00" y1="719.00" x2="1396.00" y2="719.00" stroke="#33404f" stroke-width="1"/>
+<text x="44" y="756" fill="#afc0d3" font-size="18" font-weight="400" text-anchor="start">四次停止段末帧的 vx 与 wz 均为零。直行和转向分别使用线速度和角速度量程，峰值幅度无法单独验证运动方向。</text>
+</g>
+</svg>

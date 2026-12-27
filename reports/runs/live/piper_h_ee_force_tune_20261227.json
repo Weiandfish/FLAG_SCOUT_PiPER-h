@@ -1,0 +1,231 @@
+{
+  "ee_steps": [
+    {
+      "mode": "MOVE_P",
+      "speed_pct": 30,
+      "delta_xyz": [
+        0.0,
+        0.0,
+        40.0
+      ],
+      "axis": "Z",
+      "rise_10_90_s": 0.249,
+      "settle_1mm_s": 0.499,
+      "overshoot_mm": 0.0,
+      "final_err_3d_mm": 0.43,
+      "off_axis_dev_mm": 6.31,
+      "saw_native_ik": true,
+      "final_xyz": [
+        124.754,
+        0.0,
+        418.633
+      ]
+    },
+    {
+      "mode": "MOVE_P",
+      "speed_pct": 30,
+      "delta_xyz": [
+        0.0,
+        0.0,
+        -40.0
+      ],
+      "axis": "Z",
+      "rise_10_90_s": 0.207,
+      "settle_1mm_s": 0.482,
+      "overshoot_mm": 0.0,
+      "final_err_3d_mm": 0.52,
+      "off_axis_dev_mm": 6.56,
+      "saw_native_ik": true,
+      "final_xyz": [
+        124.621,
+        0.0,
+        379.137
+      ]
+    },
+    {
+      "mode": "MOVE_P",
+      "speed_pct": 60,
+      "delta_xyz": [
+        0.0,
+        0.0,
+        40.0
+      ],
+      "axis": "Z",
+      "rise_10_90_s": 0.238,
+      "settle_1mm_s": 0.481,
+      "overshoot_mm": 0.0,
+      "final_err_3d_mm": 0.25,
+      "off_axis_dev_mm": 7.87,
+      "saw_native_ik": true,
+      "final_xyz": [
+        124.736,
+        0.0,
+        418.919
+      ]
+    },
+    {
+      "mode": "MOVE_P",
+      "speed_pct": 60,
+      "delta_xyz": [
+        0.0,
+        0.0,
+        -40.0
+      ],
+      "axis": "Z",
+      "rise_10_90_s": 0.215,
+      "settle_1mm_s": 0.477,
+      "overshoot_mm": 0.0,
+      "final_err_3d_mm": 0.46,
+      "off_axis_dev_mm": 7.66,
+      "saw_native_ik": true,
+      "final_xyz": [
+        124.822,
+        0.0,
+        379.366
+      ]
+    },
+    {
+      "mode": "MOVE_L",
+      "speed_pct": 50,
+      "delta_xyz": [
+        35.0,
+        0.0,
+        0.0
+      ],
+      "axis": "X",
+      "rise_10_90_s": 0.75,
+      "settle_1mm_s": 1.321,
+      "overshoot_mm": 0.0,
+      "final_err_3d_mm": 0.75,
+      "off_axis_dev_mm": 2.86,
+      "saw_native_ik": true,
+      "final_xyz": [
+        159.165,
+        0.0,
+        379.0
+      ]
+    },
+    {
+      "mode": "MOVE_L",
+      "speed_pct": 50,
+      "delta_xyz": [
+        -35.0,
+        0.0,
+        0.0
+      ],
+      "axis": "X",
+      "rise_10_90_s": 0.83,
+      "settle_1mm_s": 1.228,
+      "overshoot_mm": 0.0,
+      "final_err_3d_mm": 0.67,
+      "off_axis_dev_mm": 2.88,
+      "saw_native_ik": true,
+      "final_xyz": [
+        124.509,
+        0.0,
+        379.577
+      ]
+    }
+  ],
+  "mit_steps": [
+    {
+      "label": "soft",
+      "joint": "J5",
+      "step_deg": 8.0,
+      "kp": 5.0,
+      "kd": 0.4,
+      "rise_10_90_s": 0.171,
+      "settle_05deg_s": 0.292,
+      "overshoot_deg": 0.0,
+      "final_err_deg": -0.352,
+      "peak_cur_a": 0.764,
+      "final_q": 37.7
+    },
+    {
+      "label": "balanced",
+      "joint": "J5",
+      "step_deg": 8.0,
+      "kp": 14.0,
+      "kd": 0.65,
+      "rise_10_90_s": 0.081,
+      "settle_05deg_s": 0.158,
+      "overshoot_deg": 0.0,
+      "final_err_deg": 0.0,
+      "peak_cur_a": 0.935,
+      "final_q": 38.06
+    },
+    {
+      "label": "crisp",
+      "joint": "J5",
+      "step_deg": 8.0,
+      "kp": 26.0,
+      "kd": 0.9,
+      "rise_10_90_s": 0.086,
+      "settle_05deg_s": 0.132,
+      "overshoot_deg": 0.27,
+      "final_err_deg": 0.266,
+      "peak_cur_a": 0.996,
+      "final_q": 38.32
+    },
+    {
+      "label": "soft",
+      "joint": "J3",
+      "step_deg": -6.0,
+      "kp": 0.5,
+      "kd": 0.04,
+      "rise_10_90_s": null,
+      "settle_05deg_s": null,
+      "overshoot_deg": 0.0,
+      "final_err_deg": 1.543,
+      "peak_cur_a": 1.359,
+      "final_q": -49.51
+    },
+    {
+      "label": "balanced",
+      "joint": "J3",
+      "step_deg": -6.0,
+      "kp": 1.5,
+      "kd": 0.08,
+      "rise_10_90_s": 0.217,
+      "settle_05deg_s": 0.256,
+      "overshoot_deg": 0.0,
+      "final_err_deg": 0.165,
+      "peak_cur_a": 1.673,
+      "final_q": -50.89
+    },
+    {
+      "label": "crisp",
+      "joint": "J3",
+      "step_deg": -6.0,
+      "kp": 3.0,
+      "kd": 0.12,
+      "rise_10_90_s": 0.093,
+      "settle_05deg_s": 0.174,
+      "overshoot_deg": 0.48,
+      "final_err_deg": 0.171,
+      "peak_cur_a": 2.585,
+      "final_q": -50.88
+    }
+  ],
+  "base_pose": {
+    "xyz_mm": [
+      124.889,
+      0.0,
+      379.038
+    ],
+    "rpy_deg": [
+      180.0,
+      75.052,
+      180.0
+    ],
+    "source": "native"
+  },
+  "base_q": [
+    0.0,
+    34.926,
+    -44.958,
+    0.0,
+    29.979,
+    0.0
+  ]
+}

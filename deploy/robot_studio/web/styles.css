@@ -41,7 +41,7 @@ svg { flex: none; width: 1.22em; height: 1.22em }
 small, output, #feed, #latency, .keys, p, .tele { font-size: .88rem; color: var(--sub) }
 h2, h3 { font-size: 1rem; font-weight: 590 }
 h2 svg, summary svg, #toggleLog svg { color: var(--sub) }
-h2 small, h3 button, h3 select, summary small, #ikStatus { margin-left: auto }
+h2 small, h3 button, h3 select, summary small, #eeStatus, #mitPresetStatus { margin-left: auto }
 small { font-weight: 450 }
 kbd { font: 500 10px var(--mono); border: 1px solid #ffffff26; padding: 3px 5px; background: #1e2228; color: #bec5cd; border-radius: 5px }
 header {
@@ -109,10 +109,18 @@ summary::after, #toggleLog::after { content: ""; width: 5px; height: 5px; border
 #sceneError { display: grid; place-items: center; padding: 20px; color: var(--sub); background: var(--bg) }
 .hud { position: absolute; inset: var(--pad) var(--pad) auto; justify-content: space-between; pointer-events: none }
 #model, #metrics, #views { background: #12161bd9; border: var(--line); backdrop-filter: blur(14px); white-space: nowrap }
-#model { padding: 8px 12px; border-radius: 10px; font-size: .87rem; letter-spacing: .02em }
+#model { position: relative; padding: 8px 12px; border-radius: 10px; font-size: .87rem; letter-spacing: .02em }
 #model svg { color: var(--accent) }
-#model span { color: #b3bbc6 }
-#model span::before { content: "·"; margin-right: 8px }
+#diagnostics {
+  display: grid; grid-template-columns: auto minmax(128px,auto); align-items: center; gap: 4px 12px;
+  margin-left: 3px; padding-left: 12px; border-left: var(--line); color: #b3bbc6; letter-spacing: 0;
+  font-size: clamp(12px,1.5cqw,13px); pointer-events: auto;
+}
+#diagnostics b { font-weight: 550; color: var(--text) }
+#diagnostics [data-icon] { display: flex; align-items: center; gap: 4px }
+#diagnostics #liveMotion.on { color: #83dfba }
+#faultCode { font-family: var(--mono); padding: 1px 5px; border-radius: 5px; background: #ffffff0a }
+#diagnostics #faultCode.fault { color: #ff9b91; background: #ff756623; font-size: inherit; white-space: nowrap }
 .seg { background: var(--bg); border: var(--line); padding: 3px; border-radius: 10px; gap: 2px }
 .seg button { flex: 1; background: transparent; border-color: transparent; color: var(--sub); padding: 5px 7px; border-radius: 7px; font-size: .92rem }
 .seg button.on { background: #28303a; color: #f2f5fa; box-shadow: inset 0 1px #ffffff09 }
@@ -127,9 +135,15 @@ summary::after, #toggleLog::after { content: ""; width: 5px; height: 5px; border
 #metrics span + span { border-left: var(--line) }
 #metrics b { color: #e9eef3; font-weight: 550 }
 #metrics i { font-style: normal; margin-left: .25cqw }
-#metrics svg { color: #9fb3bf }
+@container (max-width: 630px) {
+  .hud { align-items: flex-start }
+  #diagnostics {
+    position: absolute; top: calc(100% + 8px); left: -1px; width: max-content;
+    margin: 0; padding: 7px 10px; border: var(--line); border-radius: 10px; background: #12161bef;
+  }
+}
 @container (max-width: 585px) {
-  #model span, #model svg { display: none }
+  #model > svg { display: none }
   #metrics span { padding: 0 1cqw }
 }
 @container (max-width: 370px) {
@@ -141,6 +155,8 @@ summary::after, #toggleLog::after { content: ""; width: 5px; height: 5px; border
 .bar { flex: none; height: 54px; padding: 0 var(--pad); justify-content: space-between }
 .bar small, #modeArm, #deviceCount, #dockUnit { font: 11px var(--mono); color: var(--sub) }
 .bar button, h3 button { font-size: .88rem; padding: 4px 10px; min-height: 28px }
+#targetStatus { color: var(--accent); white-space: nowrap }
+#syncTarget { padding-inline: 6px }
 #tabs { flex: none; padding: 0 var(--pad); display: flex; justify-content: space-between; border-bottom: var(--line) }
 #tabs button {
   border: none; border-bottom: 2px solid transparent; background: none; color: var(--sub);
@@ -171,6 +187,17 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; text-ali
 input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0 }
 .stepper input[type=number] { font-size: 1.18rem; font-weight: 530; padding: 1px 0; background: none; border: none; min-height: 0 }
 .ik { padding: 12px 0; border-block: var(--line); font-size: .94rem }
+#ikStatus.on { color: var(--accent) }
+#joints h3 { min-height: 28px }
+#eeStatus, #jointStatus {
+  display: flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 20px;
+  background: var(--layer); font-size: .84rem; white-space: nowrap;
+}
+#eeStatus::before, #jointStatus::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
+#eeStatus.on, #jointStatus { background: #73d4ae14; color: #83dfba }
+#jointStatus { margin-left: auto }
+#speedHint { display: flex; justify-content: space-between; gap: 5px; margin-bottom: 5px }
+#speedAdvice { color: var(--accent); font-weight: 550 }
 input[type=checkbox], select, label { cursor: pointer }
 input[type=range] {
   appearance: none; display: block; width: 100%; height: 18px; cursor: pointer;
@@ -185,6 +212,19 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
 .scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--sub) }
 #gains .slider, #gripSettings .slider { grid-template-columns: 86px 1fr 62px }
 #axes .slider { grid-template-columns: 28px 1fr 64px }
+#mitPresets { display: grid; gap: 9px; container-type: inline-size }
+.presetPills { display: grid; grid-template-columns: 1fr 1.35fr 1.1fr; gap: 5px }
+.presetPills button { border-radius: 24px; font-size: .92rem; padding: 6px 2px; gap: 4px }
+.presetPills small { font-size: .83rem }
+.presetPills .on small { color: inherit }
+.presetReadout { display: grid; grid-template-columns: 1fr 1fr; color: var(--sub); font: .84rem var(--mono) }
+.presetReadout span { text-align: center; white-space: nowrap }
+.presetReadout span + span { border-left: var(--line) }
+.presetReadout b { color: var(--text); font-weight: 500 }
+@container (max-width: 335px) {
+  .presetPills button { flex-direction: column; gap: 0; line-height: 1.3 }
+  .presetReadout { font-size: .8rem }
+}
 #dragCard {
   padding: clamp(10px,1vw,15px); background: var(--layer); border: var(--line); border-radius: 13px;
   transition: border-color .18s, background-color .18s; scroll-margin-top: 100px;
@@ -355,6 +395,7 @@ form #modalStop { margin-right: auto }
   aside section, .tele { padding-inline: 8px }
   #macros button, #modes button { font-size: 10px; gap: 3px }
   .slot .device { font-size: 11px; gap: 4px }
+  .slot .fault { font-size: 10px }
   #tabs button { font-size: 11px }
   #coords { --read: 55px }
   #drive .seg button { padding-inline: 3px }

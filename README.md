@@ -2,8 +2,9 @@
 
 松灵 AgileX **`SCOUT MINI`（支持普通轮 / 麦克纳姆轮 Omni）+ `PiPER-H`（固件 `S-V1.9-1` / V3 协议）** 一体化移动操作控制工具包与 **WebGL 3D 控制台 `AGILEX Studio`**。
 
-- **零第三方依赖即可运行仿真/预览与全套 131 项离线测试**（纯 Python 标准库 + 本地离线 Three.js `0.147.0`，无外部 CDN）。
+- **零第三方依赖即可运行仿真/预览与全套 252 项离线测试**（纯 Python 标准库 + 本地离线 Three.js `0.147.0`，无外部 CDN）。
 - 支持 **双单元槽位架构**（`UNIT-0` 实机绑定 `PiPER-H + SCOUT MINI`、`UNIT-1` 预留第二组仿真/扩展槽）。
+- 已完成 **`PiPER-H`（拖动示教、`MOVE_P/MOVE_L`、`MIT soft/balanced/crisp`）与 `SCOUT MINI` 四向低速实机基准测试**，详见 [docs/REAL_HARDWARE_BENCHMARKS.md](docs/REAL_HARDWARE_BENCHMARKS.md) 与 [docs/ACCEPTANCE_CHECKLIST_20261227.md](docs/ACCEPTANCE_CHECKLIST_20261227.md)。
 
 ## 快速启动
 
@@ -36,7 +37,12 @@ python3 -B -m deploy.robot_studio.server --host 127.0.0.1 --port 8790 --live-rea
 | 路径 | 说明 |
 | --- | --- |
 | `deploy/robot_studio/` | **AGILEX Studio** WebGL 3D 移动操作控制台（后端 REST API + 15 Hz JSONL 录制回放 + Three.js 3D 一体化数字孪生 + 一键拖动示教） |
-| `deploy/robot_studio/live_piper.py` | `PiPER-H`（`S-V1.9-1` / V3 协议）`gs_usb` 实时双向桥接器（`0x151`/`0x155–0x157`/`0x15A–0x15F` MIT 12-bit 无 CRC、退出锁稳、防 USB FIFO 超时排空） |
+| `deploy/robot_studio/live_piper.py` | `PiPER-H`（`S-V1.9-1` / V3 协议）`gs_usb` 实时双向桥接器（`MOVE_P`/`MOVE_L`/`MOVE_J`/`MIT`/V3 `0x159` 夹爪/一键拖动示教/退出锁稳/防 USB FIFO 超时排空） |
+| `deploy/robot_studio/live_scout.py` | `SCOUT MINI` CAN V2 受控桥接器（`standard`/`omni` 麦轮双 profile、40 Hz 控制、加速度斜坡、250 ms 看门狗、急停与安全释放） |
+| `deploy/scout_live_test.py` | `SCOUT MINI` 四向低速实车验证脚本（默认 `--dry-run`，加 `--execute` 下发低速脉冲并自动归零待机） |
+| `deploy/piper_ee_and_force_tune.py` | `PiPER-H` 末端 `MOVE_P/MOVE_L` 与 `MIT` 三档实测整定脚本 |
+| `deploy/generate_benchmark_report.py` | 纯 Python 标准库录包交叉验证辨识与出版级深色 SVG 图表生成器 |
+| `deploy/acceptance_check.py` | 严格只读的 `AGILEX Studio` 实时健康度、文件完整性与可选单测一键验收脚本 |
 | `deploy/robot_studio/arm_sdk.py` / `kinematics.py` / `teleop.py` | 8 种控制模式、原生 `0x2A2–0x2A4` / `0x2AA–0x2AC` 反馈解码、离线 DLS IK/FK、遥操适配器接口 |
 | `deploy/robot_studio/base_sdk.py` | `SCOUT MINI` 普通轮/麦轮全向 SDK（全向直控、螃蟹平移、原地自旋、模拟阿克曼、绕点公转、8 字/方框宏） |
 | `deploy/piper_go_home.py` | `PiPER-H` 五次平滑插值缓慢回零工具（默认 `--dry-run`，加 `--execute` 实机回零） |

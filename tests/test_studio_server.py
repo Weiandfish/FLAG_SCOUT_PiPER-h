@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from deploy.robot_studio import hardware_hub
 from deploy.robot_studio.server import WEB_DIR, create_server
@@ -29,6 +29,9 @@ class StudioHTTPTest(unittest.TestCase):
                               side_effect=AssertionError("unexpected telemetry"))
         self.reader = reader.start()
         self.addCleanup(reader.stop)
+        guard = patch.object(hardware_hub.CandleLight, "connect", side_effect=AssertionError("unexpected USB"))
+        self.usb = guard.start()
+        self.addCleanup(guard.stop)
 
     def start(self, **options):
         options.setdefault("web_dir", self.web)
@@ -237,6 +240,49 @@ class StudioHTTPTest(unittest.TestCase):
         self.post("system/arm_live", 409, armed=True)
         self.post("replay/stop")
         self.assertEqual(self.state()["arms"]["arm_0"]["mode"], original)
+
+    def test_joints_and_gripper_without_bridge_always_preview(self):
+        self.start(allow_live_arm=True)
+        for armed in (False, True):
+            self.post("system/arm_live", armed=armed)
+            for key in ("arm_0", "arm_1"):
+                route = f"arm/{key}/"
+                q = [1, 2, -3, 4, 5, 6]
+                self.assertTrue(self.post(route + "joints", joints_deg=q, speed_pct=80)["preview_only"])
+                self.assertTrue(self.post(route + "gripper", stroke_mm=25, effort_nm=4)["preview_only"])
+                state = self.state()["arms"][key]
+                self.assertFalse(state["joints_active"])
+                self.assertIsNone(state["live_motion"])
+                self.assertEqual(state["target_joints_deg"], q)
+                self.assertEqual(state["target_gripper_mm"], 25)
+        self.reader.assert_not_called()
+        self.usb.assert_not_called()
+
+    def test_live_targets_use_existing_bridge_and_propagate_conflicts(self):
+        bridge = Mock(spec=hardware_hub.LivePiPERBridge)
+        frames = {key: {"raw_hex": "00" * 8} for key in ("0x2A1", "0x2A5", "0x2A6", "0x2A7")}
+        bridge.snapshot.side_effect = lambda: dict(
+            frames=frames, enabled_joints=list(range(1, 7)), sample_end_unix_s=time.time(),
+            alarm=None, drag_active=False, drag_params={}, home_active=False, enabling=False,
+            joints_active=bridge.move_joints.called, live_motion="move_j" if bridge.move_joints.called else None)
+        self.reader.side_effect = None
+        self.reader.return_value = dict(bridge=bridge)
+        self.start(live_readonly=True, allow_live_arm=True)
+        self.wait_for(lambda s: s["arms"]["arm_0"]["connected"])
+        self.post("system/arm_live", armed=True)
+        route = "arm/arm_0/"
+        q = [5, 10, -5, 0, 0, 0]
+        self.assertFalse(self.post(route + "joints", joints_deg=q)["preview_only"])
+        bridge.move_joints.assert_called_once_with(q, speed_pct=20, hold_s=2.)
+        self.assertFalse(self.post(route + "gripper", stroke_mm=72, effort_nm=1.5)["preview_only"])
+        bridge.command_gripper.assert_called_once_with(stroke_mm=72, effort_nm=1.5)
+        state = self.state()["arms"]["arm_0"]
+        self.assertEqual((state["joints_active"], state["live_motion"]), (True, "move_j"))
+        self.assertEqual(state["target_joints_deg"], q)
+        bridge.command_gripper.side_effect = RuntimeError("反馈超时")
+        self.post(route + "gripper", 409, stroke_mm=42)
+        self.assertEqual(self.state()["arms"]["arm_0"]["target_gripper_mm"], 72)
+        self.usb.assert_not_called()
 
     def test_arm_controls_and_frame_preview(self):
         self.start()

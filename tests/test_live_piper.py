@@ -16,13 +16,18 @@ from unittest.mock import patch
 from deploy import piper_go_home as home
 from deploy.robot_studio import hardware_hub as hub
 from deploy.robot_studio import live_piper as live
-from deploy.robot_studio.kinematics import pack_mit_v3_frame
+from deploy.robot_studio.kinematics import pack_cartesian_ctrl_frames, pack_mit_v3_frame
 from deploy.robot_studio.server import create_server
 
 
 CURRENTS = [-29, 529, -1115, 31, -791, 68]
 POSE = [10, 35, -23, 4, -5, 6]
 MIT = (0x151, bytes.fromhex("01 06 00 ad 00 00 00 00"))
+XYZ, RPY = [100, -200, 300], [45, 60, -90]
+CAPS = [3.5, 6.5, 6.5, 3.5, 3.5, 3.5]
+GOLDEN = dict(kp=0., kd=.1, grav_gain=sum([1., 1., .95, 1., 1.1, 1.])/6,
+              grav_gains=[1., 1., .95, 1., 1.1, 1.], friction_gain=6.2/6,
+              friction_gains=[1.2, 1., 1., 1., 1., 1.])
 
 
 def packet(ident, data, echo=0xFFFFFFFF):
@@ -53,7 +58,7 @@ class FakeDevice:
         else:
             frames = {0x2A1: bytes.fromhex("01 00 01 00 00 00") + self.fault.to_bytes(2, "big"),
                       0x2A8: struct.pack(">ii", 12400, 0)}
-            for first, values in [(0x2A2, [100, -200, 300, 45, 60, -90]),
+            for first, values in [(0x2A2, XYZ + RPY),
                                   (0x2A5, self.q), (0x2AA, [1, 2, -3, 4, -5, 6])]:
                 for j, (_, data) in enumerate(home.pack_joint_ctrl_frames(values)):
                     frames[first + j] = data
@@ -124,6 +129,243 @@ class FakeTest(unittest.TestCase):
 
 
 class BridgeTests(FakeTest):
+    def test_gripper_v3_wire_format_and_limits(self):
+        pack = live.pack_gripper_v3_frame
+        self.assertEqual(pack(100, 3), (0x159, bytes.fromhex("00 01 86 a0 0b b8 01 00")))
+        self.assertEqual(pack(0, .5, enable=False), (0x159, bytes.fromhex("00 00 00 00 01 f4 00 00")))
+        self.assertEqual(pack(12.3456, 1.2346), (0x159, struct.pack(">iHBB", 12346, 1235, 1, 0)))
+        self.assertEqual(pack(25), (0x159, struct.pack(">iHBB", 25000, 1000, 1, 0)))
+        for stroke, effort in [(-.0001, 1), (100.0001, 1), (50, .4999), (50, 3.0001),
+                               (math.nan, 1), (1, math.inf), (False, 1), (50, True)]:
+            with self.subTest(stroke=stroke, effort=effort), self.assertRaises(ValueError):
+                pack(stroke, effort)
+        with self.assertRaises(ValueError):
+            pack(25, enable=1)
+
+    def test_move_j_interpolation_and_timed_hold(self):
+        self.dev.follow = True
+        self.dev.ignored.update(range(0x2A2, 0x2A5))  # No Cartesian feedback required.
+        self.bridge.connect()
+        target = [30, 15, -32, 0, 6, -8]
+        self.bridge.move_joints(target, speed_pct=60, hold_s=.18)
+        self.assertEqual(self.dev.tx[:4], [(0x151, bytes.fromhex("01 01 3c 00 00 00 00 00")),
+                                           *home.pack_joint_ctrl_frames(POSE)])
+        self.assertEqual(self.bridge._duration, 1.)
+        snap = self.bridge.snapshot()
+        self.assertTrue(snap["joints_active"])
+        self.assertEqual(snap["live_motion"], "move_j")
+        self.assertFalse(snap["ee_active"] or snap["home_active"])
+        with self.assertRaises(RuntimeError):
+            self.bridge.move_joints(POSE)
+        self.wait_for(lambda: self.bridge.snapshot()["angles_deg"] == target, timeout=2)
+        self.assertTrue(self.bridge.snapshot()["joints_active"])
+        self.wait_for(lambda: not self.bridge.snapshot()["joints_active"])
+        values = [struct.unpack(">ii", data)[0] for i, data in self.dev.tx if i == 0x155]
+        self.assertEqual(values, sorted(values))
+        self.assertGreater(len(set(values)), 15)
+        self.assertGreaterEqual(values.count(30000), 3)
+        self.assertEqual(self.dev.tx[-4:], hold(target))
+        self.assertIsNone(self.bridge.snapshot()["live_motion"])
+        self.assertIsNone(self.bridge.snapshot()["alarm"])
+
+    def test_move_j_limits_speed_duration_and_interruptions(self):
+        self.bridge.connect()
+        for i, (low, high) in enumerate(home.PIPER_H_SOFT_RANGE_DEG):
+            for angle in (low - .001, high + .001, math.nan, math.inf):
+                q = POSE[:]
+                q[i] = angle
+                with self.subTest(i=i, angle=angle), self.assertRaises(ValueError):
+                    self.bridge.move_joints(q)
+        for speed in (0, 61, True, 1.5):
+            with self.assertRaises(ValueError):
+                self.bridge.move_joints(POSE, speed_pct=speed)
+        for seconds in (0, -1, math.nan, math.inf, True):
+            with self.assertRaises(ValueError):
+                self.bridge.move_joints(POSE, hold_s=seconds)
+        with self.assertRaises(ValueError):
+            self.bridge.move_joints(POSE[:-1])
+        self.assertFalse(self.dev.tx)
+        target = [154, -5, 5, -127, 90, 170]
+        self.bridge.move_joints(target, speed_pct=1)
+        self.assertEqual(self.bridge._duration, 15.)
+        self.bridge.stop_drag()
+        self.assertEqual(self.dev.tx[-4:], hold(POSE))
+        self.bridge.move_joints(target, speed_pct=60)
+        self.assertTrue(1 < self.bridge._duration < 15)
+        self.dev.q = [8, 34, -23, 4, -5, 6]
+        self.wait_for(lambda: self.bridge.snapshot()["angles_deg"] == self.dev.q)
+        self.bridge.close()
+        self.assertEqual(self.dev.tx[-4:], hold(self.dev.q))
+
+    def test_move_j_tracking_error_locks_measured_pose(self):
+        self.bridge.connect()
+        self.bridge.move_joints([100, *POSE[1:]])
+        with self.assertLogs(level="ERROR"):
+            self.dev.q = [-26, *POSE[1:]]
+            self.wait_for(lambda: not self.bridge.snapshot()["joints_active"])
+        self.assertIn("跟踪误差", self.bridge.snapshot()["alarm"])
+        self.assertEqual(self.dev.tx[-4:], hold(self.dev.q))
+
+    def test_gripper_repeats_independently_of_motion(self):
+        self.bridge.connect()
+        for mode, begin in [(None, lambda: None), ("drag", self.bridge.start_drag),
+                            ("home", self.bridge.run_home),
+                            ("move_p", lambda: self.bridge.move_cartesian(XYZ, RPY)),
+                            ("mit", lambda: self.bridge.move_mit_hold(POSE)),
+                            ("move_j", lambda: self.bridge.move_joints(POSE))]:
+            with self.subTest(mode=mode):
+                begin()
+                start = len(self.dev.tx)
+                self.bridge.command_gripper(32.5, 1.5)
+                frame = (0x159, struct.pack(">iHBB", 32500, 1500, 1, 0))
+                self.wait_for(lambda: self.dev.tx[start:].count(frame) == 3)
+                if mode is None:
+                    self.assertEqual(self.dev.tx, [frame] * 3)
+                self.assertEqual(self.bridge.snapshot()["live_motion"], mode)
+                self.bridge.stop_drag()
+
+    def test_gripper_repeats_survive_timed_finish_but_not_stop(self):
+        self.bridge.connect()
+        with live._USB_LOCK:
+            self.bridge.move_cartesian(XYZ, RPY, hold_s=.01)
+            self.bridge.command_gripper(24)
+        frame = live.pack_gripper_v3_frame(24)
+        self.wait_for(lambda: self.dev.tx.count(frame) == 3)
+        self.assertEqual(self.dev.tx[-7:], [frame, *hold(POSE), frame, frame])
+        with live._USB_LOCK:
+            self.bridge.command_gripper(32)
+            self.bridge.stop_drag()
+        time.sleep(.06)
+        self.assertEqual(self.dev.tx.count(live.pack_gripper_v3_frame(32)), 1)
+
+    def test_gripper_rejects_invalid_faulted_and_stale_feedback(self):
+        with self.assertRaises(RuntimeError):
+            self.bridge.command_gripper(20)
+        self.dev.fault = 1
+        self.bridge.connect()
+        with self.assertRaises(RuntimeError):
+            self.bridge.command_gripper(20)
+        self.dev.fault = 0
+        self.wait_for(lambda: self.bridge.snapshot()["error_code"] == 0)
+        with self.assertRaises(ValueError):
+            self.bridge.command_gripper(20, math.nan)
+        self.dev.paused = True
+        self.wait_for(lambda: not self.bridge.snapshot()["connected"])
+        with self.assertRaises(RuntimeError):
+            self.bridge.command_gripper(20)
+        with self.assertRaises(RuntimeError):
+            self.bridge.move_joints(POSE)
+        self.assertFalse(self.dev.tx)
+
+    def test_cartesian_native_refresh_and_timed_hold(self):
+        self.assertEqual(live.LIVE_EE_DEFAULTS, dict(move_p_speed_pct=60, move_l_speed_pct=50))
+        self.bridge.connect()
+        target = [190, -80, 300]  # Exactly 150 mm in 3D.
+        frames = pack_cartesian_ctrl_frames(target, RPY)
+        for linear, mode, speed in [(False, 0, 60), (True, 2, 50)]:
+            start = len(self.dev.tx)
+            self.bridge.move_cartesian(target, RPY, linear=linear, hold_s=.12)
+            self.assertTrue(self.bridge.snapshot()["ee_active"])
+            self.wait_for(lambda: not self.bridge.snapshot()["ee_active"])
+            tx = self.dev.tx[start:]
+            self.assertEqual(tx[0], (0x151, bytes([1, mode, speed, 0, 0, 0, 0, 0])))
+            self.assertGreaterEqual(len(tx), 11)
+            self.assertEqual(tx[1:-4], frames * ((len(tx)-5)//3))
+            self.assertEqual(tx[-4:], hold(POSE))
+
+    def test_cartesian_distance_input_and_feedback_guards(self):
+        self.bridge.connect()
+        for xyz, rpy, options in [
+            ([190, -80, 300.01], RPY, {}), ([251, -200, 300], RPY, {}),
+            ([math.nan, 0, 0], RPY, {}), (XYZ, [0, math.inf, 0], {}),
+            (XYZ, RPY, {"speed_pct": True}), (XYZ, RPY, {"speed_pct": 101}),
+            (XYZ, RPY, {"linear": 1}), (XYZ, RPY, {"hold_s": math.nan}),
+        ]:
+            with self.subTest(xyz=xyz, rpy=rpy, options=options), self.assertRaises(ValueError):
+                self.bridge.move_cartesian(xyz, rpy, **options)
+        self.dev.ignored.add(0x2A3)
+        self.wait_for(lambda: self.bridge.snapshot()["end_pose"] is None)
+        with self.assertRaises(RuntimeError):
+            self.bridge.move_cartesian(XYZ, RPY)
+        self.assertFalse(self.dev.tx)
+
+    def test_timed_commands_never_auto_enable_or_start_faulted(self):
+        self.dev.enabled = False
+        self.bridge.connect()
+        for enabled, fault in [(False, 0), (True, 2)]:
+            self.dev.enabled, self.dev.fault = enabled, fault
+            self.wait_for(lambda: self.bridge.snapshot()["error_code"] == fault)
+            with self.assertRaises(RuntimeError):
+                self.bridge.move_cartesian(XYZ, RPY)
+            with self.assertRaises(RuntimeError):
+                self.bridge.move_joints(POSE)
+            with self.assertRaises(RuntimeError):
+                self.bridge.move_mit_hold(POSE, preset="crisp")
+            self.assertEqual(self.bridge.snapshot()["mit_preset"], "balanced")
+        self.assertFalse(self.dev.tx)
+
+    def test_failed_mit_start_preserves_preset_and_locks(self):
+        self.bridge.connect()
+        write = self.dev.write
+
+        def fail_mit(ep, raw, timeout):
+            if struct.unpack_from("<I", raw, 4)[0] == 0x15C:
+                raise TimeoutError("FIFO")
+            return write(ep, raw, timeout)
+
+        with patch.object(self.dev, "write", fail_mit), self.assertLogs(level="ERROR"):
+            with self.assertRaisesRegex(RuntimeError, "FIFO"):
+                self.bridge.move_mit_hold(POSE, preset="soft")
+        self.assertEqual(self.bridge.snapshot()["mit_preset"], "balanced")
+        self.assertFalse(self.bridge.snapshot()["ee_active"])
+        self.assertEqual(self.dev.tx[-4:], hold(POSE))
+
+    def test_mit_presets_wire_gains_gravity_caps_and_timeout(self):
+        expected = {
+            "soft": dict(kp=[.5]*3 + [5.]*3, kd=[.04]*3 + [.40]*3),
+            "balanced": dict(kp=[1.5]*3 + [14.]*3, kd=[.08]*3 + [.65]*3),
+            "crisp": dict(kp=[3.]*3 + [26.]*3, kd=[.12]*3 + [.90]*3),
+        }
+        self.assertEqual(live.LIVE_MIT_PRESETS, expected)
+        self.bridge.connect()
+        target = [10, 35, -22, 4, -4, 6]
+        torques = [3.5, -6.5, .95*1.65, 1., 1.1*1.85, -3.5]
+        for preset, gains in expected.items():
+            start = len(self.dev.tx)
+            with patch.object(live, "estimate_gravity_compensation_nm", return_value=[8, -9, 1, 1, 1, -6]) as g:
+                kwargs = {} if preset == "balanced" else {"preset": preset}
+                self.bridge.move_mit_hold(target, hold_s=.1, **kwargs)
+                g.assert_called_with(POSE, payload_kg=.6)
+                self.assertEqual(self.bridge.snapshot()["mit_preset"], preset)
+                self.assertEqual(self.bridge.snapshot()["ff_torques_nm"], torques)
+                self.wait_for(lambda: self.dev.tx[-4:] == hold(POSE) and len(self.dev.tx) > start)
+            batch = [pack_mit_v3_frame(i+1, math.radians(q), 0, gains["kp"][i], gains["kd"][i],
+                                       torques[i], max_abs_torque_nm=CAPS[i]) for i, q in enumerate(target)]
+            self.assertEqual(self.dev.tx[start:start+13], [MIT, *batch, *batch])
+            self.assertEqual(self.bridge.snapshot()["drag_params"], GOLDEN)
+
+    def test_mit_invalid_and_close_with_new_measurement(self):
+        self.bridge.connect()
+        for target, kwargs in [([0]*5, {}), ([math.inf]*6, {}), ([180]*6, {}),
+                               (POSE, {"preset": "bad"}), (POSE, {"hold_s": 0})]:
+            with self.assertRaises(ValueError):
+                self.bridge.move_mit_hold(target, **kwargs)
+        self.assertFalse(self.dev.tx)
+        self.bridge.move_mit_hold(POSE)
+        self.dev.q = [11, 36, -22, 4, -5, 6]
+        self.wait_for(lambda: self.bridge.snapshot()["angles_deg"] == self.dev.q)
+        self.bridge.close()
+        self.assertEqual(self.dev.tx[-4:], hold(self.dev.q))
+
+    def test_cartesian_feedback_loss_aborts_even_with_live_joints(self):
+        self.bridge.connect()
+        self.bridge.move_cartesian(XYZ, RPY)
+        with self.assertLogs(level="ERROR"):
+            self.dev.ignored.add(0x2A4)
+            self.wait_for(lambda: not self.bridge.snapshot()["ee_active"])
+        self.assertIn("超时", self.bridge.snapshot()["alarm"])
+        self.assertEqual(self.dev.tx[-4:], hold(POSE))
+
     def test_read_only_native_and_motor_feedback_ignores_echo(self):
         self.dev.sample()
         self.dev.rx.extend([b"bad", packet(0x2A1, bytes([255]) * 8, echo=42)])
@@ -146,25 +388,30 @@ class BridgeTests(FakeTest):
         self.assertFalse(self.dev.tx)
 
     def test_drag_sequence_defaults_update_and_measured_hold(self):
+        self.dev.speeds = [0]*6
         self.bridge.connect()
-        self.bridge.start_drag()
+        with patch.object(live, "estimate_gravity_compensation_nm", return_value=[1.]*6):
+            self.bridge.start_drag()
+        self.assertEqual(self.bridge.snapshot()["drag_params"], GOLDEN)
         self.assertEqual(self.dev.tx[0], MIT)
+        torques = [1., 2.05, 1.65*.95, 1., 1.85*1.1, 1.]
         for i, q in enumerate(POSE, 1):
             self.assertEqual(self.dev.tx[i], pack_mit_v3_frame(
-                i, math.radians(q), 0, 0, .15, 0, max_abs_torque_nm=3.5))
+                i, math.radians(q), 0, 0, .004 if i <= 3 else .04, torques[i-1],
+                max_abs_torque_nm=CAPS[i-1]))
         with patch.object(live, "estimate_gravity_compensation_nm", return_value=[20, -20, 2, 0, 0, 0]):
             self.bridge.update_drag_params(kp=90, kd=-1, grav_gain=.5)
             self.assertEqual(self.bridge.snapshot()["drag_params"],
-                             dict(kp=8, kd=0., grav_gain=.5, friction_gain=0.))
+                             dict(GOLDEN, kp=8, kd=0., grav_gain=.5, grav_gains=[.5]*6))
             self.wait_for(lambda: any(i == 0x15C and int.from_bytes(d, "big") & 4095 > 2100
                                       for i, d in self.dev.tx[7:]))
             with hub.HardwareHub._USB_LOCK:
                 batch = self.dev.tx[-6:]
             self.assertEqual([i for i, _ in batch], list(range(0x15A, 0x160)))
-            for (_, data), target in zip(batch, [3.5, -3.5, 1., 0., 0., 0.]):
+            for (_, data), target, cap in zip(batch, [3.5, -6.5, 1.65, 0., 0., 0.], CAPS):
                 word = int.from_bytes(data, "big")
                 torque = (word & 4095) * 32 / 4095 - 16
-                self.assertLessEqual(abs(torque), 3.5)
+                self.assertLessEqual(abs(torque), cap)
                 self.assertAlmostEqual(torque, target, delta=.008)
                 self.assertGreaterEqual(((word >> 12) & 4095) * 10 / 4095 - 5, 0.)
                 self.assertLessEqual(((word >> 24) & 4095) * 500 / 4095, 8)
@@ -185,7 +432,7 @@ class BridgeTests(FakeTest):
         self.assertEqual(self.dev.tx[0], (0x471, bytes.fromhex("07 02 00 00 00 00 00 00")))
         self.assertNotIn(MIT, self.dev.tx)
         self.assertEqual(self.bridge.snapshot()["drag_params"],
-                         dict(kp=0., kd=2.5, grav_gain=0., friction_gain=0.))
+                         dict(GOLDEN, kd=2.5, grav_gain=0., grav_gains=[0.]*6))
         self.dev.enabled = True
         self.wait_for(lambda: self.bridge.snapshot()["drag_active"])
         self.assertIn(MIT, self.dev.tx)
@@ -197,21 +444,20 @@ class BridgeTests(FakeTest):
         self.dev.speeds = [32000, -32000, 0, 10, -600, 800]
         self.dev.ignored.add(0x256)
         self.bridge.connect()
-        self.bridge.start_drag(friction_gain=9, kd=0.)
+        self.bridge.start_drag(friction_gain=9, kd=0., grav_gain=0.)
         state = self.bridge.snapshot()
-        self.assertEqual(state["drag_params"]["friction_gain"], 1.)
-        expected = [.45, -.45, 0., .025 * math.tanh(.2) + .0001,
-                    -.02 * math.tanh(12) - .0048, 0.]
+        self.assertEqual(state["drag_params"]["friction_gain"], 1.5)
+        expected = [.65, -.65, 0., 0., -1.5 * (.10 * math.tanh(12) + .015), 0.]
         for i, (actual, target) in enumerate(zip(state["ff_torques_nm"], expected)):
             self.assertAlmostEqual(actual, target)
             self.assertEqual(self.dev.tx[i+1], pack_mit_v3_frame(
-                i+1, math.radians(POSE[i]), 0, 0, 5/4095, target, max_abs_torque_nm=.45))
+                i+1, math.radians(POSE[i]), 0, 0, 5/4095, target, max_abs_torque_nm=CAPS[i]))
             word = int.from_bytes(self.dev.tx[i+1][1], "big")
-            self.assertLessEqual(abs((word & 4095) * 32 / 4095 - 16), .45)
+            self.assertAlmostEqual((word & 4095) * 32 / 4095 - 16, target, delta=.008)
         model = dict(loaded=True, model_type="test", cv_rmse_nm=.02,
                      predict=lambda q: [3.4, -3.4, .5, 0., 0., 0.])
         self.bridge.update_drag_params(grav_gain=1., grav_calib=model)
-        self.wait_for(lambda: self.bridge.snapshot()["ff_torques_nm"][:3] == [3.5, -3.5, .5])
+        self.wait_for(lambda: self.bridge.snapshot()["ff_torques_nm"][:3] == [3.5, -3.4-.65, .5])
         self.assertNotIn("predict", self.bridge.snapshot()["grav_calib"])
         self.dev.ignored.add(0x251)
         self.wait_for(lambda: self.bridge.snapshot()["ff_torques_nm"][0] == 3.4)
@@ -335,6 +581,128 @@ class StudioLiveTests(FakeTest):
     def state(self):
         return self.request("state")
 
+    def test_sim_preset_preview_and_armed_without_bridge(self):
+        self.start(readonly=False)
+        arm = "arm/arm_0/"
+        self.request("system/arm_live", {"armed": True})
+        self.assertTrue(self.request(arm + "cartesian", dict(xyz_mm=XYZ, rpy_deg=RPY))["preview_only"])
+        self.assertTrue(self.request(arm + "mit_preset", {"preset": "crisp"})["preview_only"])
+        state = self.state()["arms"]
+        self.assertEqual(state["arm_0"]["mit_preset"], "crisp")
+        self.assertFalse(state["arm_0"]["ee_active"])
+        self.assertEqual(state["arm_1"]["mit_preset"], "balanced")
+        frames = self.request(arm + "preview_can", {})["frames"]
+        self.assertEqual(frames[0]["data"], MIT[1].hex(" "))
+        for frame, kd in zip(frames[1:], [.12]*3 + [.9]*3, strict=True):
+            word = int.from_bytes(bytes.fromhex(frame["data"]), "big")
+            self.assertEqual((word >> 12) & 4095, int((kd + 5)*4095/10))
+        self.assertIsNone(self.bridge._bus)
+        self.assertFalse(self.dev.tx or self.scout.tx)
+
+    def test_live_joints_gripper_routes_targets_and_estop(self):
+        self.start()
+        arm = "arm/arm_0/"
+        target = [22, 38, -22, 0, 3, 0]
+        for action, body in [("joints", dict(joints_deg=target)), ("gripper", dict(stroke_mm=50))]:
+            self.assertTrue(self.request(arm + action, body)["preview_only"])
+        self.request("system/arm_live", {"armed": True})
+        self.assertTrue(self.request("arm/arm_1/joints", dict(joints_deg=target))["preview_only"])
+        self.assertTrue(self.request("arm/arm_1/gripper", dict(stroke_mm=20))["preview_only"])
+        self.request(arm + "joints", dict(joints_deg=target, speed_pct=61), 400)
+        self.request(arm + "joints", dict(joints_deg=target, hold_s=0), 400)
+        self.request(arm + "gripper", dict(stroke_mm=30, effort_nm=.49), 400)
+        self.assertFalse(self.dev.tx or self.scout.tx)
+
+        result = self.request(arm + "joints", dict(joints_deg=target, speed_pct=42, hold_s=.5))
+        self.assertFalse(result["preview_only"])
+        self.assertEqual(self.dev.tx[0], (0x151, bytes([1, 1, 42, 0, 0, 0, 0, 0])))
+        self.request(arm + "calib/start", {}, 409)
+        self.request(arm + "joints", dict(joints_deg=POSE), 409)
+        self.assertFalse(self.request(arm + "gripper", dict(stroke_mm=40, effort_nm=2))["preview_only"])
+        self.wait_for(lambda: self.dev.tx.count(live.pack_gripper_v3_frame(40, 2)) == 3)
+        self.dev.q = [11, *POSE[1:]]
+        self.wait_for(lambda: self.state()["arms"]["arm_0"]["joints_deg"] == self.dev.q)
+        state = self.state()["arms"]["arm_0"]
+        self.assertTrue(state["joints_active"])
+        self.assertEqual((state["live_motion"], state["mode"]), ("move_j", "move_j"))
+        self.assertEqual(state["target_joints_deg"], target)
+        self.assertEqual(state["target_gripper_mm"], 40)
+        self.assertEqual(state["speed_pct"], 42)
+        self.request("system/estop", {})
+        self.assertEqual(self.dev.tx[-4:], hold(self.dev.q))
+        stopped = self.state()["arms"]["arm_0"]
+        self.assertFalse(stopped["joints_active"])
+        self.assertIsNone(stopped["live_motion"])
+        self.request(arm + "gripper", dict(stroke_mm=5), 409)
+        self.request(arm + "joints", dict(joints_deg=POSE), 409)
+        self.assertFalse(self.scout.tx)
+
+    def test_cartesian_feedback_preserves_joint_target_until_stop(self):
+        self.start()
+        self.request("system/arm_live", {"armed": True})
+        for linear, mode in [(False, "move_p"), (True, "move_l")]:
+            before = self.state()["arms"]["arm_0"]["target_joints_deg"]
+            self.request("arm/arm_0/cartesian", dict(xyz_mm=XYZ, rpy_deg=RPY, linear=linear))
+            self.dev.q = [before[0] + 2, *POSE[1:]]
+            self.wait_for(lambda: self.state()["arms"]["arm_0"]["joints_deg"] == self.dev.q)
+            state = self.state()["arms"]["arm_0"]
+            self.assertEqual(state["live_motion"], mode)
+            self.assertFalse(state["joints_active"])
+            self.assertEqual(state["target_joints_deg"], before)
+            self.request("arm/arm_0/drag_stop", {})
+            self.assertEqual(self.state()["arms"]["arm_0"]["target_joints_deg"], self.dev.q)
+
+    def test_live_cartesian_and_mit_gates_stop_and_estop(self):
+        self.start()
+        arm = "arm/arm_0/"
+        target = dict(xyz_mm=[105, -200, 300], rpy_deg=RPY, linear=True, use_native_ik=True)
+        self.assertTrue(self.request(arm + "cartesian", target)["preview_only"])
+        self.assertTrue(self.request(arm + "mit_preset", {"preset": "soft"})["preview_only"])
+        self.assertEqual(self.state()["arms"]["arm_0"]["mit_preset"], "soft")
+        self.request("system/arm_live", {"armed": True})
+        self.assertTrue(self.request("arm/arm_1/mit_preset", {"preset": "crisp"})["preview_only"])
+        self.assertTrue(self.request(arm + "cartesian", dict(target, use_native_ik=False))["preview_only"])
+        self.request(arm + "cartesian", dict(target, xyz_mm=[251, -200, 300]), 400)
+        for bad in [{}, {"preset": "other"}, {"preset": "soft", "joints_deg": POSE}]:
+            self.request(arm + "mit_preset", bad, 400)
+        self.assertFalse(self.dev.tx or self.scout.tx)
+        result = self.request(arm + "cartesian", target)
+        self.assertFalse(result["preview_only"])
+        self.assertEqual(self.dev.tx[:4], [(0x151, bytes([1, 2, 50, 0, 0, 0, 0, 0])),
+                                           *pack_cartesian_ctrl_frames(target["xyz_mm"], RPY)])
+        a = self.state()["arms"]["arm_0"]
+        self.assertTrue(a["ee_active"])
+        self.assertEqual(a["mode"], "move_l")
+        for action in ("drag_start", "home", "calib/start"):
+            self.request(arm + action, {}, 409)
+        self.request(arm + "mit_preset", {"preset": "crisp"}, 409)
+        self.request(arm + "drag_stop", {})
+        self.assertEqual(self.dev.tx[-4:], hold(POSE))
+        self.assertFalse(self.state()["arms"]["arm_0"]["ee_active"])
+
+        self.dev.q = [4, 31, -33, -2, 3, 4]
+        self.wait_for(lambda: self.state()["arms"]["arm_0"]["joints_deg"] == self.dev.q)
+        start = len(self.dev.tx)
+        result = self.request(arm + "mit_preset", {"preset": "balanced"})
+        self.assertFalse(result["preview_only"])
+        a = self.state()["arms"]["arm_0"]
+        self.assertEqual((a["mit_preset"], a["mode"]), ("balanced", "mit"))
+        self.assertEqual(self.dev.tx[start], MIT)
+        for i, angle in enumerate(self.dev.q):
+            expected = pack_mit_v3_frame(i+1, math.radians(angle), 0, 1.5 if i < 3 else 14,
+                                         .08 if i < 3 else .65, a["ff_torques_nm"][i],
+                                         max_abs_torque_nm=CAPS[i])
+            self.assertEqual(self.dev.tx[start+1+i], expected)
+        self.request("system/estop", {})
+        self.assertEqual(self.dev.tx[-4:], hold(self.dev.q))
+        self.assertFalse(self.state()["arms"]["arm_0"]["ee_active"])
+        count = len(self.dev.tx)
+        self.request(arm + "mit_preset", {"preset": "soft"}, 409)
+        self.request(arm + "cartesian", target, 409)
+        time.sleep(.06)
+        self.assertEqual(len(self.dev.tx), count)
+        self.assertFalse(self.scout.tx)
+
     def test_readonly_gate(self):
         self.start(allow=False)
         self.request("system/arm_live", {"armed": True}, 400)
@@ -348,7 +716,7 @@ class StudioLiveTests(FakeTest):
         self.start(allow=False, readonly=False)
         path = "arm/arm_0/calib/"
         arm = self.state()["arms"]["arm_0"]
-        self.assertEqual(arm["drag_params"], dict(kp=0., kd=.15, grav_gain=0., friction_gain=0.))
+        self.assertEqual(arm["drag_params"], GOLDEN)
         self.assertEqual(arm["ff_torques_nm"], [0.] * 6)
         self.assertEqual(set(arm["calib_status"]),
                          {"loaded", "running", "progress", "model_type", "cv_rmse_nm", "message"})
@@ -409,7 +777,7 @@ class StudioLiveTests(FakeTest):
         status = self.state()["arms"]["arm_0"]["calib_status"]
         self.assertTrue(status["loaded"])
         self.assertIn("失败", status["message"])
-        self.request(arm + "drag_start", {"grav_gain": .5})
+        self.request(arm + "drag_start", {"grav_gain": .5, "friction_gain": 0})
         self.assertEqual(self.state()["arms"]["arm_0"]["ff_torques_nm"], [.5]*6)
         self.request(arm + "calib/start", {}, 409)
         self.request(arm + "calib/clear", {})
@@ -486,7 +854,7 @@ class StudioLiveTests(FakeTest):
         self.assertTrue(a["drag_active"])
         self.assertEqual(a["drag_params"]["grav_gain"], .1)
         self.assertEqual(a["drag_params"]["friction_gain"], .5)
-        self.assertAlmostEqual(a["ff_torques_nm"][0], -.04)
+        self.assertAlmostEqual(a["ff_torques_nm"][0], -.11)
         self.request(arm + "drag_params", {"friction_gain": 0})
         self.assertEqual(a["joints_deg"], POSE)
         self.assertEqual(a["motor_currents_a"], [x / 1000 for x in CURRENTS])
@@ -495,7 +863,7 @@ class StudioLiveTests(FakeTest):
         self.request(arm + "drag_stop", {})
         self.assertEqual(self.dev.tx[-4:], hold(POSE))
         self.request(arm + "drag_start", {})
-        self.assertEqual(self.state()["arms"]["arm_0"]["drag_params"]["grav_gain"], 0)
+        self.assertEqual(self.state()["arms"]["arm_0"]["drag_params"], GOLDEN)
         self.request("system/estop", {})
         self.assertEqual(self.dev.tx[-4:], hold(POSE))
         self.assertTrue(self.state()["preview_only"])
