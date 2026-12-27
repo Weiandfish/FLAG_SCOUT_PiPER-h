@@ -1,0 +1,394 @@
+"""Persistent PiPER-H V3 feedback and explicit, interruptible live commands."""
+
+import logging
+import math
+import struct
+import threading
+import time
+
+from deploy import piper_go_home as home
+from deploy.agilex_status import decode_piper_frame
+from .kinematics import (
+    _clip, _decode_pairs, _finite, decode_native_end_pose, decode_native_ik_joints,
+    estimate_gravity_compensation_nm, pack_mit_v3_frame,
+)
+
+# Shared by all hubs, including discovery, SCOUT reads and background control.
+_USB_LOCK = threading.RLock()
+_STATUS = (0x2A1, 0x2A5, 0x2A6, 0x2A7)
+_DRIVERS = range(0x261, 0x267)
+_MOTORS = range(0x251, 0x257)
+_FEEDBACK = {*_DRIVERS, *_MOTORS, *range(0x2A1, 0x2A9), *range(0x2AA, 0x2AD)}
+_TIMEOUT = 0.3
+_MIT = (0x151, bytes.fromhex("01 06 00 ad 00 00 00 00"))
+DEFAULT_DRAG_PARAMS = dict(kp=0., kd=.15, grav_gain=0.)
+
+
+class CandleLight:
+    """Raw classic CAN, one registered adapter per session. Call under _USB_LOCK."""
+
+    def __init__(self, device, timeout=TimeoutError, release=None):
+        self.device, self.timeout = device, timeout
+        self.release = release or getattr(device, "close", None)
+
+    @classmethod
+    def connect(cls, serial, bitrate, *, silent):
+        from gs_usb.gs_usb import GsUsb
+        from usb.core import USBTimeoutError
+        from usb.util import claim_interface, dispose_resources
+
+        matches = [a for a in GsUsb.scan() if a.serial_number == serial]
+        if len(matches) != 1:
+            raise RuntimeError(f"未找到唯一的 USB-CAN 适配器 {serial}")
+        adapter, = matches
+        if silent and not adapter.device_capability.feature & 1:
+            raise RuntimeError("适配器不支持静默监听")
+        device = adapter.gs_usb
+        reset = struct.pack("<II", 0, 0)
+
+        def release():
+            try:
+                device.ctrl_transfer(0x41, 2, 0, 0, reset)
+            finally:
+                dispose_resources(device)
+
+        claim_interface(device, 0)
+        try:
+            device.ctrl_transfer(0x41, 2, 0, 0, reset)
+            device.ctrl_transfer(0x41, 0, 0, 0, struct.pack("<I", 0xBEEF))
+            if not adapter.set_bitrate(bitrate):
+                raise RuntimeError(f"适配器不支持 {bitrate} bps")
+            device.ctrl_transfer(0x41, 2, 0, 0, struct.pack("<II", 1, int(silent)))
+            return cls(device, USBTimeoutError, release)
+        except Exception:
+            release()
+            raise
+
+    def drain(self, consume, budget=.002):
+        # Bound each batch even on a saturated bus. Never count a TX echo as RX.
+        end = time.monotonic() + budget
+        while True:
+            try:
+                raw = bytes(self.device.read(0x81, 64, timeout=1))
+            except self.timeout:
+                return
+            if len(raw) >= 20:
+                echo, ident, dlc, channel = struct.unpack_from("<IIBB", raw)
+                if echo == 0xFFFFFFFF and ident <= 0x7FF and dlc == 8 and channel == 0:
+                    consume(ident, raw[12:20])
+            if time.monotonic() >= end:
+                return
+
+    def close(self):
+        if self.release:
+            release, self.release = self.release, None
+            release()
+
+
+class LivePiPERBridge:
+    """transport_factory(serial, bitrate) supplies a PyUSB-like read/write/close device.
+
+    One receive worker also clocks motion. Starting a command returns immediately;
+    stop, close and the watchdog cancel both enabling and active trajectories.
+    """
+
+    def __init__(self, serial=home.PIPER_SERIAL, bitrate=home.PIPER_BITRATE, transport_factory=None):
+        self.serial, self.bitrate = serial, bitrate
+        self._factory = transport_factory
+        self._bus = None
+        self._closed = threading.Event()
+        self._worker = None
+        self._frames, self._seen = {}, {}
+        self._params = DEFAULT_DRAG_PARAMS.copy()
+        self._motion = None
+        self._enabling = False
+        self._fault = self._alarm = None
+        self._last_pose = None
+        self._status_count = 0
+
+    def connect(self):
+        with _USB_LOCK:
+            if self._closed.is_set():
+                raise RuntimeError("连接已关闭")
+            if self._bus:
+                return self
+            if self._factory:
+                self._bus = CandleLight(self._factory(self.serial, self.bitrate))
+            else:
+                if (self.serial, self.bitrate) != (home.PIPER_SERIAL, home.PIPER_BITRATE):
+                    raise ValueError("仅可连接已登记的 PiPER-H 适配器")
+                # Normal CAN ACK on the dedicated PiPER bus. No data writes on connect.
+                self._bus = CandleLight.connect(self.serial, self.bitrate, silent=False)
+            try:
+                self._bus.drain(self._receive, .01)
+                self._worker = threading.Thread(target=self._run, name="piper-rx", daemon=True)
+                self._worker.start()
+            except Exception:
+                self._bus.close()
+                self._bus = None
+                raise
+        return self
+
+    def _receive(self, ident, data):
+        if ident not in _FEEDBACK:
+            return
+        self._frames[ident] = data
+        self._seen[ident] = time.monotonic()
+        if ident == 0x2A1:
+            self._status_count += 1
+            if self._motion and any(data[6:]):
+                # A later good frame in the same USB batch must not erase a fault.
+                self._fault = f"机械臂故障 0x{data[6:].hex()}"
+        if 0x2A5 <= ident <= 0x2A7:
+            q = _decode_pairs(self._frames, 0x2A5)
+            if q and self._fresh(_STATUS[1:]):
+                if all(lo <= x <= hi for x, (lo, hi) in zip(q, home.PIPER_H_SOFT_RANGE_DEG)):
+                    self._last_pose = q
+                elif self._motion:
+                    self._fault = "关节反馈越界"
+
+    def _fresh(self, ids):
+        cutoff = time.monotonic() - _TIMEOUT
+        return all(self._seen.get(i, -math.inf) >= cutoff for i in ids)
+
+    def _enabled(self):
+        return [i - 0x260 for i in _DRIVERS if self._fresh((i,)) and self._frames[i][5] & 0x40]
+
+    def ready_for_control(self):
+        """All required streams present. Motion still requires the fault/limit checks."""
+        with _USB_LOCK:
+            return bool(self._bus and self._worker.is_alive() and self._fresh(_STATUS)
+                        and self._fresh(_DRIVERS))
+
+    def snapshot(self):
+        with _USB_LOCK:
+            cutoff = time.monotonic() - _TIMEOUT
+            frames = {i: data for i, data in self._frames.items() if self._seen.get(i, -math.inf) >= cutoff}
+            status = self._frames.get(0x2A1, bytes(8))
+            motors = [struct.unpack(">hhi", frames[i]) if i in frames else None for i in _MOTORS]
+            grip = struct.unpack_from(">i", frames[0x2A8])[0] / 1000 if 0x2A8 in frames else None
+            decoded = {f"0x{i:X}": (decode_piper_frame(i, data) if i in _DRIVERS or 0x2A1 <= i <= 0x2A8
+                                     else {"raw_hex": data.hex(" ")}) for i, data in frames.items()}
+            for i, motor in zip(_MOTORS, motors):
+                if motor:
+                    decoded[f"0x{i:X}"].update(spd_rad_s=motor[0] / 1000, current_a=motor[1] / 1000,
+                                               pos_rad=motor[2] / 1000)
+
+            def values(index):
+                return [m[index] / 1000 if m else None for m in motors]
+
+            return dict(
+                connected=bool(self._bus and self._fresh(_STATUS)),
+                ctrl_mode=status[0], arm_status=status[1], move_mode=status[2],
+                error_code=int.from_bytes(status[6:], "big"), enabled_joints=self._enabled(),
+                angles_deg=_decode_pairs(frames, 0x2A5),
+                gripper_mm=grip, stroke_mm=grip,
+                end_pose=decode_native_end_pose(frames), native_ik_joints_deg=decode_native_ik_joints(frames),
+                motor_speeds_rad_s=values(0), motor_currents_a=values(1), motor_positions_rad=values(2),
+                drag_active=self._motion == "drag" and not self._enabling,
+                home_active=self._motion == "home", enabling=self._enabling,
+                drag_params=self._params.copy(), alarm=self._alarm,
+                serial=self.serial, control_mode=status[0], status=status[1], count_2a1=self._status_count,
+                raw_hex=status.hex(" "), frames=decoded,
+                sample_end_unix_s=time.time() if self._fresh(_STATUS) else 0,
+            )
+
+    def _check(self):
+        if self._fault:
+            raise RuntimeError(self._fault)
+        if not self._bus or not self._worker.is_alive() or not self._fresh(_STATUS):
+            raise RuntimeError("机械臂状态或关节反馈不完整或超时（0.3 秒）")
+        status = self._frames[0x2A1]
+        if any(status[6:]):
+            raise RuntimeError(f"机械臂故障 0x{status[6:].hex()}")
+        if status[3]:
+            raise RuntimeError("机械臂处于示教状态")
+        if self._last_pose != _decode_pairs(self._frames, 0x2A5):
+            raise RuntimeError("关节反馈越界")
+        if not self._fresh(_DRIVERS):
+            raise RuntimeError("电机使能反馈不完整或超时")
+        if self._motion and not self._enabling and len(self._enabled()) != 6:
+            raise RuntimeError("未保持六轴使能")
+
+    def _send(self, frame, *, holding=False):
+        if not holding:
+            self._check()
+        ident, data = frame
+        packet = struct.pack("<IIB3x8s", 0, ident, 8, data)
+        try:
+            n = self._bus.device.write(0x02, packet, timeout=150)
+            if n is not None and n != len(packet):
+                raise OSError("USB-CAN 写入不完整")
+        finally:
+            try:
+                self._bus.drain(self._receive, .003)
+            except OSError as exc:
+                if not holding:
+                    raise
+                # A failed RX endpoint must not truncate the three hold targets.
+                self._report(f"无法读取锁定反馈，请托稳机械臂：{exc}")
+
+    def _report(self, message):
+        self._alarm = message
+        logging.error("PiPER-H %s", message)
+
+    def _hold(self):
+        if not self._motion:
+            return
+        self._motion = None
+        self._enabling = False
+        self._fault = None
+        # On RX loss only the last valid measurement is available. Never substitute
+        # the last target, a simulation pose or zeros, and never send disable.
+        for attempt in range(2):
+            try:
+                self._send(home.pack_motion_ctrl_2(15), holding=True)
+                for frame in home.pack_joint_ctrl_frames(self._last_pose):
+                    self._send(frame, holding=True)
+                return
+            except Exception as exc:
+                if attempt == 1:
+                    self._report(f"当前位置锁定发送失败，请立即托稳机械臂：{exc}")
+                    raise RuntimeError(self._alarm) from exc
+
+    def _abort(self, exc):
+        try:
+            self._hold()
+        except RuntimeError:
+            logging.error("PiPER-H 中止动作：%s", exc)
+        else:
+            self._report(f"已中止动作，尝试锁定最后实测位置：{exc}")
+
+    def stop_drag(self, lock_hold=True):
+        with _USB_LOCK:
+            # A caller cannot leave an uncontrolled MIT session by passing False.
+            self._hold()
+
+    def _begin(self, motion):
+        if self._bus:
+            self._bus.drain(self._receive)
+        self._check()
+        self._motion = motion
+        self._alarm = None
+        self._enabling = len(self._enabled()) != 6
+        self._enable_deadline = time.monotonic() + 2.5
+        self._next = 0
+        self._step = 0
+        try:
+            self._advance()
+        except Exception as exc:
+            self._abort(exc)
+            raise RuntimeError(str(exc)) from exc
+
+    @staticmethod
+    def _gains(kp, kd, grav_gain):
+        return dict(kp=_clip(_finite(kp), 0., 8.), kd=_clip(_finite(kd), .0, 2.5),
+                    grav_gain=_clip(_finite(grav_gain), 0., 1.5))
+
+    def start_drag(self, kp=0.0, kd=0.15, grav_gain=0.0):
+        with _USB_LOCK:
+            if self._motion:
+                raise RuntimeError("请先停止当前拖动或回零")
+            self._params = self._gains(kp, kd, grav_gain)
+            self._begin("drag")
+
+    def update_drag_params(self, kp=None, kd=None, grav_gain=None):
+        with _USB_LOCK:
+            if self._motion != "drag" or self._enabling:
+                raise RuntimeError("请先启动拖动并确认六轴使能")
+            changes = dict(kp=kp, kd=kd, grav_gain=grav_gain)
+            self._params = self._gains(**{k: v if v is not None else self._params[k]
+                                          for k, v in changes.items()})
+
+    def run_home(self, duration_s=8.0, speed_pct=15):
+        if not 2 <= _finite(duration_s) <= 30:
+            raise ValueError("回零时长必须为 2~30 秒")
+        if type(speed_pct) is not int or not 1 <= speed_pct <= 30:
+            raise ValueError("回零速度必须为 1~30 的整数")
+        with _USB_LOCK:
+            if self._motion:
+                raise RuntimeError("请先停止当前拖动或回零")
+            self._duration, self._speed = duration_s, speed_pct
+            self._begin("home")
+
+    def _advance(self):
+        self._check()
+        now = time.monotonic()
+        if self._enabling:
+            if len(self._enabled()) == 6:
+                self._enabling = False
+            elif now >= self._enable_deadline:
+                raise RuntimeError("六轴使能超时")
+            else:
+                if now >= self._next:
+                    self._send(home.pack_enable_frame(True))
+                    self._next = now + .05
+                return
+        elif now < self._next:
+            return
+
+        if self._motion == "drag":
+            if self._step == 0:
+                self._send(_MIT)
+            q, p = self._last_pose, self._params
+            # Add approximate 0.60 kg PiPER-H parallel gripper mass (matches measured J2+/J3-/J5- holding sign).
+            gravity = estimate_gravity_compensation_nm(q, payload_kg=0.60) if p["grav_gain"] else [0.] * 6
+            # Use the user's exact light damping (no artificial 0.2 viscous floor).
+            kd = p["kd"]
+            for j, (angle, g) in enumerate(zip(q, gravity), 1):
+                torque = _clip(p["grav_gain"] * g, -3.5, 3.5)
+                self._send(pack_mit_v3_frame(j, math.radians(angle), 0., p["kp"], kd,
+                                             torque, max_abs_torque_nm=3.5))
+            self._next = now + .033
+        else:
+            if self._step == 0:
+                self._start = self._last_pose
+                self._t0 = now + .3
+            progress = (now - self._t0) / self._duration
+            target = home.interpolate_joints(self._start, home.HOME_DEG, progress)
+            error = max(abs(a - b) for a, b in zip(target, self._last_pose))
+            if error > 35 or now > self._t0 + self._duration + 2.5:
+                raise RuntimeError(f"回零跟踪误差过大或收敛超时（{error:.2f}°）")
+            if self._step % 12 == 0:
+                self._send(home.pack_motion_ctrl_2(self._speed))
+            for frame in home.pack_joint_ctrl_frames(target):
+                self._send(frame)
+            self._check()
+            if progress >= 1 and error < 1:
+                self._motion = None
+            self._next = now + .04
+        self._step += 1
+
+    def _run(self):
+        while not self._closed.is_set():
+            with _USB_LOCK:
+                if self._closed.is_set():
+                    return
+                try:
+                    if self._motion:
+                        self._check()  # Detect a long scheduling gap before draining queued frames.
+                    self._bus.drain(self._receive)
+                    if self._motion:
+                        self._advance()
+                except Exception as exc:
+                    if self._motion:
+                        self._abort(exc)
+                    else:
+                        self._report(f"USB-CAN 读取失败：{exc}")
+                        self._seen.clear()
+                        return
+            self._closed.wait(.0005)
+
+    def close(self):
+        with _USB_LOCK:
+            if self._closed.is_set():
+                return
+            self._closed.set()
+            try:
+                self._hold()
+            finally:
+                bus, self._bus = self._bus, None
+                if bus:
+                    bus.close()
+        if self._worker:
+            self._worker.join(timeout=1)

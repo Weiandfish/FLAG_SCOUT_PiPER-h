@@ -1,0 +1,82 @@
+# SCOUT MINI Omni 离线初值，须在实车地面标定后固化。普通轮或故障保护中禁止运动。
+# !!! 警告！fast_demo 需完成空载与地面打滑实测后解锁 !!!
+# 仅将下面所需节点段合入已有 Nav2 参数文件，勿加载整份文件。
+# 初始参考采用 safe_bringup，轴序 x/y/yaw，速度 m/s、rad/s，加速度 m/s²、rad/s²。
+# Nav2 的减速度带负号。选择一层平滑，避免重复斜坡，急停须旁路全部平滑层。
+# 各轴限幅不能代替控制器的椭圆限幅。此档 x/y 等限，DWB 使用相同的合速度上限。
+velocity_smoother:
+  ros__parameters:
+    smoothing_frequency: 50.0
+    feedback: "OPEN_LOOP"
+    scale_velocities: false
+    max_velocity: [0.15, 0.15, 0.40]
+    min_velocity: [-0.15, -0.15, -0.40]
+    max_accel: [0.30, 0.30, 0.80]
+    max_decel: [-0.50, -0.50, -1.20]
+    deadband_velocity: [0.0, 0.0, 0.0]
+    velocity_timeout: 0.25
+    enable_stamped_cmd_vel: false  # 按目标 Nav2 版本核对整条链路使用 Twist
+
+# dwb_local_planner 对应 Nav2 的 DWBLocalPlanner。保留现有代价地图、critics 和检查器配置。
+controller_server:
+  ros__parameters:
+    controller_plugins: ["FollowPath"]
+    min_y_velocity_threshold: 0.001
+    enable_stamped_cmd_vel: false
+    FollowPath:
+      plugin: "dwb_core::DWBLocalPlanner"
+      min_vel_x: -0.15
+      min_vel_y: -0.15
+      max_vel_x: 0.15
+      max_vel_y: 0.15
+      max_vel_theta: 0.40
+      min_speed_xy: 0.0
+      max_speed_xy: 0.15
+      min_speed_theta: 0.0
+      acc_lim_x: 0.30
+      acc_lim_y: 0.30
+      acc_lim_theta: 0.80
+      decel_lim_x: -0.50
+      decel_lim_y: -0.50
+      decel_lim_theta: -1.20
+      vx_samples: 9
+      vy_samples: 9
+      vtheta_samples: 15
+      trans_stopped_velocity: 0.01
+
+# 以下为控制器预设，保留在文件末尾，使用 JSON 兼容的 YAML 流式映射。
+# 减速度填正数。先标定前馈，再标定交叉耦合矩阵（行输出、列输入），最后测各轴起动死区。
+# safe_bringup 用于首测，agile_omni 为室内参考。fast_demo 需完成空载与地面打滑实测后解锁。
+presets:
+  {
+    "safe_bringup": {
+      "name": "safe_bringup",
+      "max_vx": 0.15, "max_vy": 0.15, "max_wz": 0.40,
+      "max_accel_x": 0.30, "max_accel_y": 0.30, "max_accel_wz": 0.80,
+      "max_decel_x": 0.50, "max_decel_y": 0.50, "max_decel_wz": 1.20,
+      "cmd_hz": 50.0, "watchdog_timeout_s": 0.50, "host_timeout_s": 0.25,
+      "deadzone_comp_vx": 0.0, "deadzone_comp_vy": 0.0, "deadzone_comp_wz": 0.0,
+      "ff_scale_vx": 1.0, "ff_scale_vy": 1.0, "ff_scale_wz": 1.0,
+      "cross_coupling": [[1,0,0],[0,1,0],[0,0,1]]
+    },
+    "agile_omni": {
+      "name": "agile_omni",
+      "max_vx": 0.80, "max_vy": 0.65, "max_wz": 1.40,
+      "max_accel_x": 1.00, "max_accel_y": 1.20, "max_accel_wz": 2.00,
+      "max_decel_x": 1.60, "max_decel_y": 1.80, "max_decel_wz": 3.00,
+      "cmd_hz": 50.0, "watchdog_timeout_s": 0.50, "host_timeout_s": 0.25,
+      "deadzone_comp_vx": 0.0, "deadzone_comp_vy": 0.0, "deadzone_comp_wz": 0.0,
+      "ff_scale_vx": 1.0, "ff_scale_vy": 1.0, "ff_scale_wz": 1.0,
+      "cross_coupling": [[1,0,0],[0,1,0],[0,0,1]]
+    },
+    "fast_demo": {
+      "name": "fast_demo",
+      "max_vx": 1.10, "max_vy": 0.90, "max_wz": 1.75,
+      "max_accel_x": 1.60, "max_accel_y": 1.80, "max_accel_wz": 2.80,
+      "max_decel_x": 2.20, "max_decel_y": 2.40, "max_decel_wz": 4.00,
+      "cmd_hz": 50.0, "watchdog_timeout_s": 0.50, "host_timeout_s": 0.25,
+      "deadzone_comp_vx": 0.0, "deadzone_comp_vy": 0.0, "deadzone_comp_wz": 0.0,
+      "ff_scale_vx": 1.0, "ff_scale_vy": 1.0, "ff_scale_wz": 1.0,
+      "cross_coupling": [[1,0,0],[0,1,0],[0,0,1]]
+    }
+  }

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>AGILEX Studio · 移动操作工作台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M1 34 17 5h7L8 34zm12 0 12-22 14 22h-9l-5-9-5 9z"/></svg>
+    <strong>AGILEX</strong> Studio
+  </div>
+  <div class="system">
+    <span id="status" class="badge"><i></i>连接中</span>
+    <span id="feed">仅预览</span>
+    <button id="unlock" role="switch" aria-checked="false" disabled>解锁</button>
+  </div>
+  <div id="automation" title="双臂自动回零策略，横线表示两臂设置不同">
+    <button role="switch" id="startHome" aria-checked="false" disabled>启动回零</button>
+    <button role="switch" id="endHome" aria-checked="false" disabled>任务后回零</button>
+  </div>
+  <button id="home" data-icon="home" data-permit="arm" disabled>回零</button>
+  <button id="estop" data-icon="estop" title="全局软件急停" aria-label="E-STOP 全局急停" aria-keyshortcuts="Space">E-STOP <kbd>SPACE</kbd></button>
+</header>
+<div id="alert" hidden role="alert"><strong id="alarmText"></strong><button id="clear">解除急停</button></div>
+<main>
+  <aside>
+    <section>
+      <h2 data-icon="stack">操作单元 <small id="deviceCount"></small></h2>
+      <div id="slots"></div>
+    </section>
+    <section>
+      <h2 data-icon="layers">机械臂模式 <small id="modeArm"></small></h2>
+      <div id="modes" class="grid"></div>
+    </section>
+    <section>
+      <h2 data-icon="bolt">联动宏 <small>全部单元</small></h2>
+      <div id="macros" class="grid">
+        <button data-icon="eye" data-macro="observe_pose">观察位</button>
+        <button data-icon="box" data-macro="travel_stow">行车收拢</button>
+        <button data-icon="orbit" data-macro="orbit_scan" title="360° 绕点扫视">绕点扫视</button>
+        <button data-icon="home" data-macro="home_all">全部回零</button>
+      </div>
+    </section>
+    <details class="tele">
+      <summary data-icon="game">遥操器 <small id="teleState">预留</small></summary>
+      <p>Master Arm · SpaceMouse<br>手柄 · VR</p>
+      <span id="deadman"></span>
+    </details>
+  </aside>
+  <section id="stage" aria-label="车臂一体化三维视口">
+    <div id="viewport"></div>
+    <div id="sceneError" role="status" hidden></div>
+    <div class="hud">
+      <div id="model" data-icon="box"><strong id="unitName">UNIT-0</strong><span>PiPER-H / SCOUT MINI</span></div>
+      <div class="seg" id="views" aria-label="相机视角">
+        <button data-view="iso" class="on">等轴</button>
+        <button data-view="side">侧视</button>
+        <button data-view="front">前视</button>
+        <button data-view="top">俯视</button>
+        <button data-view="follow">跟随</button>
+      </div>
+    </div>
+    <div id="metrics" aria-label="单元遥测">
+      <span title="TCP · X / Y / Z (mm)">TCP <i>X</i><b id="tcpX">—</b> <i>Y</i><b id="tcpY">—</b> <i>Z</i><b id="tcpZ">—</b> mm</span>
+      <span>夹爪 <b id="gripMM">—</b> mm</span>
+      <span title="指令速度 · vx / vy (m/s) · wz (rad/s)">vx <b id="vx">—</b> vy <b id="vy">—</b> wz <b id="wz">—</b></span>
+      <span data-icon="battery" title="底盘电压"><b id="voltage">—</b> V</span>
+    </div>
+  </section>
+  <section id="drawer">
+    <div class="bar">
+      <h2 data-icon="tune">操控台 <small id="object"></small></h2>
+      <button id="enable" disabled>使能</button>
+      <button id="resetPose" hidden>重置里程</button>
+    </div>
+    <nav id="tabs" aria-label="控制面板">
+      <button data-tab="pose" class="on">末端 &amp; IK</button>
+      <button data-tab="force">力控 / MIT</button>
+      <button data-tab="grip">夹爪</button>
+      <button data-tab="drive">底盘</button>
+      <button data-tab="joints">关节</button>
+    </nav>
+    <div id="controls">
+      <article id="pose">
+        <div class="seg"><button data-linear="0" class="on">MOVE_P 位姿</button><button data-linear="1">MOVE_L 直线</button></div>
+        <div id="coords"></div>
+        <div class="ik row">
+          <label><input type="checkbox" id="nativeIK" checked>固件原生 IK</label>
+          <small id="ikStatus">等待反馈</small>
+        </div>
+      </article>
+      <article id="force" hidden>
+        <section id="dragCard" aria-labelledby="dragTitle">
+          <h3 id="dragTitle" data-icon="drag">纯拖动示教<small id="dragStatus" role="status">待机</small></h3>
+          <button id="dragAction" class="primary" aria-describedby="dragHint dragSupport" disabled>开始拖动示教</button>
+          <p id="dragHint">先开启 LIVE 解锁</p>
+          <div id="dragSettings">
+            <label for="dragKd">阻尼 Kd</label>
+            <input id="dragKd" type="range" min="0" max="2.5" step="0.05" value="0.15">
+            <output for="dragKd">0.15</output>
+            <label for="dragKp" title="0 为纯拖动，调高可增加回弹">刚度 Kp</label>
+            <input id="dragKp" type="range" min="0" max="8" step="0.1" value="0">
+            <output for="dragKp">0.0</output>
+            <label for="dragGain">重力补偿增益</label>
+            <input id="dragGain" type="range" min="0" max="150" step="1" value="0" aria-describedby="dragSupport">
+            <output for="dragGain">0%</output>
+          </div>
+          <p id="dragSupport">建议先一手轻托机械臂，再缓慢上调</p>
+          <div id="currents" aria-label="六轴电机电流"></div>
+        </section>
+        <div id="forceModes" class="seg"></div>
+        <h3>MIT 参数 <small id="gainScope">全关节</small><select id="mitAxis" hidden aria-label="MIT 关节"></select></h3>
+        <div id="gains"></div>
+        <h3>重力补偿 <small>模型估计 · N·m</small></h3>
+        <div id="gravity"></div>
+        <p class="warning">先支撑机械臂，核对负载与阻尼。MIT 预览中 τ_ff 限幅 ±4 N·m，纯力控与拖动重补锁定 Kp、dq_des 为 0，Kd ≥ 0.2。</p>
+        <button id="sendMIT" class="primary" data-permit="arm" disabled>应用 MIT 参数</button>
+      </article>
+      <article id="grip" hidden>
+        <h3>夹爪开度 <small id="gripRead"></small></h3>
+        <div id="claw"><i></i><output id="gripTarget"></output><i></i></div>
+        <div id="gripSettings"></div>
+        <div class="row"><button data-grip="1">全开</button><button data-grip="0.5">半开</button><button data-grip="0">闭合</button></div>
+        <button id="sendGrip" class="primary" data-permit="arm" disabled>发送夹爪目标</button>
+      </article>
+      <article id="drive" hidden>
+        <div class="row">
+          <div class="seg"><button data-wheel="standard">普通轮</button><button data-wheel="mecanum">麦轮</button></div>
+          <select id="preset" aria-label="底盘档位" disabled><option>safe_bringup</option><option>agile_omni</option><option value="fast_demo">fast_demo · 锁</option></select>
+        </div>
+        <div id="driveModes" class="grid"></div>
+        <div class="pilot">
+          <div id="stick" aria-label="虚拟摇杆"><i></i></div>
+          <div id="pad" class="grid"></div>
+        </div>
+        <div class="keys"><kbd>WASD</kbd> 驾驶 <kbd>Q</kbd><kbd>E</kbd> 旋转 · 松开即停</div>
+        <p id="baseHint"></p>
+        <div id="driveSettings"></div>
+        <div class="row">
+          <select id="direction" aria-label="公转方向"><option value="ccw">逆时针</option><option value="cw">顺时针</option></select>
+          <button id="applyOrbit" data-permit="base" disabled>开始公转</button>
+          <button id="stopMacro" class="danger">停止运动</button>
+        </div>
+        <small id="odometry"></small>
+      </article>
+      <article id="joints" hidden>
+        <h3>关节目标 <small>J1 – J6 · °</small><button id="sync" data-icon="sync">读取当前</button></h3>
+        <div id="axes"></div>
+        <details>
+          <summary>关节反馈 / 原生 IK · °</summary>
+          <div id="solutions"></div>
+        </details>
+        <div class="row">
+          <button id="preview" data-icon="chip">CAN 帧预览</button>
+          <button id="zero" data-permit="arm" disabled>归零</button>
+        </div>
+      </article>
+      <div id="speed"></div>
+      <button id="sendPosition" class="primary" data-icon="send" data-permit="arm" disabled>发送目标</button>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="transport row">
+    <strong data-icon="wave" title="Studio Dock · 录制涵盖全部单元">Studio Dock</strong>
+    <span id="dockUnit"></span>
+    <input id="recordName" type="text" placeholder="录制名称" aria-label="录制名称" maxlength="80">
+    <button id="record" class="danger" title="同时录制两个单元" disabled>● 录制全部</button>
+    <output id="counter">00:00 · 0 帧</output>
+    <select id="library" aria-label="历史录制"><option value="">历史录制</option></select>
+    <button id="play" title="播放 / 暂停" disabled>▶ 播放</button>
+    <button id="stopPlay" aria-label="停止回放" title="停止回放" disabled>■</button>
+    <input id="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="回放进度" disabled>
+    <output id="progress">0%</output>
+    <select id="rate" aria-label="回放倍速"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+    <label><input id="loop" type="checkbox">循环</label>
+  </div>
+  <section id="events">
+    <button id="toggleLog" data-icon="terminal" aria-expanded="false" aria-controls="log">事件日志</button>
+    <div id="toast" hidden role="status"></div>
+    <div id="log" tabindex="0"></div>
+    <span id="latency"></span>
+  </section>
+</footer>
+<dialog id="modal">
+  <h2 id="title"></h2>
+  <pre id="details"></pre>
+  <form method="dialog" class="row"><button type="button" id="modalStop" class="danger">急停 SPACE</button><button value="cancel" autofocus>关闭</button><button id="accept" class="primary" value="yes">确认执行</button></form>
+</dialog>
+<script src="/vendor/three.min.js"></script>
+<script src="/vendor/OrbitControls.js"></script>
+<script src="/scene3d.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
