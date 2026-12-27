@@ -377,14 +377,23 @@ slider('driveSettings','velocity','速度 m/s',.05,1.1,.01,.15);
 
 // Drag teaching has independent gains. Never copy the MIT preview into a live command.
 const dragRanges = all('#dragSettings input');
+const dragGravRanges = all('#dragGravAxes input');
+const dragAxisRanges = all('#dragFrictionAxes input');
 let dragSelected = false, dragPending = null, dragEdit = null, dragWrittenAt = 0;
 let calibPendingSince = null;
 const dragActive = () => arm()?.drag_active === true && !paused && !state.replay.active;
 function dragParams() {
   const a = arm(), friction = value('dragFriction') / 100;
+  const grav6 = dragGravRanges.map(input => input.valueAsNumber / 100);
+  const gains6 = dragAxisRanges.map(input => input.valueAsNumber / 100);
   const params = {kp: value('dragKp'), kd: value('dragKd'), grav_gain: value('dragGain') / 100};
+  if (a?.drag_params?.grav_gains != null || grav6.some(v => v !== grav6[0])) {
+    params.grav_gains = grav6;
+  }
   // Older hubs reject unknown keys. A supported gain must also be writable back to zero.
-  if (friction || a?.drag_params?.friction_gain != null || a?.calib_status || a?.ff_torques_nm) {
+  if (gains6.some(Boolean) || a?.drag_params?.friction_gains != null) {
+    params.friction_gains = gains6;
+  } else if (friction || a?.drag_params?.friction_gain != null || a?.calib_status || a?.ff_torques_nm) {
     params.friction_gain = friction;
   }
   return params;
@@ -411,7 +420,8 @@ function dragBlock(calibration = false) {
 }
 function showDragValue(input) {
   fill(input);
-  const percent = input.id === 'dragGain' || input.id === 'dragFriction';
+  const percent = input.id === 'dragGain' || input.id === 'dragFriction'
+    || input.id.startsWith('dragF') || input.id.startsWith('dragG');
   const text = percent ? input.value + '%' : fmt(input.valueAsNumber, input.id === 'dragKd' ? 2 : 1);
   input.nextElementSibling.value = text;
   input.setAttribute('aria-valuetext', text);
@@ -442,6 +452,12 @@ function syncDrag(pollStart = Infinity) {
   if (!dragActive() || !params || dragEdit || pollStart < dragWrittenAt) return;
   const values = {dragKd: params.kd, dragKp: params.kp, dragGain: params.grav_gain * 100,
     dragFriction: params.friction_gain * 100};
+  if (Array.isArray(params.grav_gains) && params.grav_gains.length === 6) {
+    params.grav_gains.forEach((v, i) => { values['dragG' + (i + 1)] = Math.round(v * 100); });
+  }
+  if (Array.isArray(params.friction_gains) && params.friction_gains.length === 6) {
+    params.friction_gains.forEach((v, i) => { values['dragF' + (i + 1)] = Math.round(v * 100); });
+  }
   dragRanges.forEach(input => {
     if (!Number.isFinite(values[input.id])) return;
     input.value = values[input.id];
@@ -459,7 +475,29 @@ async function sendDragEdit(edit) {
   else dragEdit = null;
 }
 $('dragSettings').oninput = event => {
-  showDragValue(event.target);
+  const target = event.target;
+  showDragValue(target);
+  if (target.id === 'dragGain') {
+    dragGravRanges.forEach(input => {
+      input.value = target.value;
+      showDragValue(input);
+    });
+  } else if (target.dataset.gaxis !== undefined) {
+    const avg = Math.round(dragGravRanges.reduce((s, inp) => s + inp.valueAsNumber, 0) / 6);
+    const master = $('dragGain');
+    master.value = String(avg);
+    showDragValue(master);
+  } else if (target.id === 'dragFriction') {
+    dragAxisRanges.forEach(input => {
+      input.value = target.value;
+      showDragValue(input);
+    });
+  } else if (target.dataset.axis !== undefined) {
+    const avg = Math.round(dragAxisRanges.reduce((s, inp) => s + inp.valueAsNumber, 0) / 6);
+    const master = $('dragFriction');
+    master.value = String(avg);
+    showDragValue(master);
+  }
   if (!dragActive() || dragBlock() || dragPending) return;
   // Coalesce all ranges and keep only one request in flight.
   if (dragEdit) dragEdit.changed = true;

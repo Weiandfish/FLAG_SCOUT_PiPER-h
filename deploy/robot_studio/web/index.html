@@ -100,17 +100,33 @@
           <p id="dragHint">先开启 LIVE 解锁</p>
           <div id="dragSettings">
             <label for="dragKd">阻尼 Kd</label>
-            <input id="dragKd" type="range" min="0" max="2.5" step="0.05" value="0.15">
-            <output for="dragKd">0.15</output>
+            <input id="dragKd" type="range" min="0" max="2.5" step="0.05" value="0.10">
+            <output for="dragKd">0.10</output>
             <label for="dragKp" title="0 为纯拖动，调高可增加回弹">刚度 Kp</label>
             <input id="dragKp" type="range" min="0" max="8" step="0.1" value="0">
             <output for="dragKp">0.0</output>
-            <label for="dragGain">重力补偿增益</label>
-            <input id="dragGain" type="range" min="0" max="150" step="1" value="0" aria-describedby="dragSupport">
-            <output for="dragGain">0%</output>
-            <label for="dragFriction">摩擦补偿</label>
-            <input id="dragFriction" type="range" min="0" max="100" step="1" value="0" aria-describedby="dragSupport">
-            <output for="dragFriction">0%</output>
+            <label for="dragGain">重力补偿（总）</label>
+            <input id="dragGain" type="range" min="0" max="150" step="1" value="101" aria-describedby="dragSupport">
+            <output for="dragGain">101%</output>
+            <div id="dragGravAxes" class="axis-grid" role="group" aria-label="分轴重力补偿">
+              <div class="faxis"><label for="dragG1">J1</label><input id="dragG1" data-gaxis="0" type="range" min="0" max="150" step="1" value="100"><output for="dragG1">100%</output></div>
+              <div class="faxis"><label for="dragG2">J2</label><input id="dragG2" data-gaxis="1" type="range" min="0" max="150" step="1" value="100"><output for="dragG2">100%</output></div>
+              <div class="faxis"><label for="dragG3">J3</label><input id="dragG3" data-gaxis="2" type="range" min="0" max="150" step="1" value="95"><output for="dragG3">95%</output></div>
+              <div class="faxis"><label for="dragG4">J4</label><input id="dragG4" data-gaxis="3" type="range" min="0" max="150" step="1" value="100"><output for="dragG4">100%</output></div>
+              <div class="faxis"><label for="dragG5">J5</label><input id="dragG5" data-gaxis="4" type="range" min="0" max="150" step="1" value="110"><output for="dragG5">110%</output></div>
+              <div class="faxis"><label for="dragG6">J6</label><input id="dragG6" data-gaxis="5" type="range" min="0" max="150" step="1" value="100"><output for="dragG6">100%</output></div>
+            </div>
+            <label for="dragFriction">摩擦补偿（总）</label>
+            <input id="dragFriction" type="range" min="0" max="150" step="1" value="103" aria-describedby="dragSupport">
+            <output for="dragFriction">103%</output>
+            <div id="dragFrictionAxes" role="group" aria-label="分轴摩擦补偿">
+              <div class="faxis"><label for="dragF1">J1</label><input id="dragF1" data-axis="0" type="range" min="0" max="150" step="1" value="120"><output for="dragF1">120%</output></div>
+              <div class="faxis"><label for="dragF2">J2</label><input id="dragF2" data-axis="1" type="range" min="0" max="150" step="1" value="100"><output for="dragF2">100%</output></div>
+              <div class="faxis"><label for="dragF3">J3</label><input id="dragF3" data-axis="2" type="range" min="0" max="150" step="1" value="100"><output for="dragF3">100%</output></div>
+              <div class="faxis"><label for="dragF4">J4</label><input id="dragF4" data-axis="3" type="range" min="0" max="150" step="1" value="100"><output for="dragF4">100%</output></div>
+              <div class="faxis"><label for="dragF5">J5</label><input id="dragF5" data-axis="4" type="range" min="0" max="150" step="1" value="100"><output for="dragF5">100%</output></div>
+              <div class="faxis"><label for="dragF6">J6</label><input id="dragF6" data-axis="5" type="range" min="0" max="150" step="1" value="100"><output for="dragF6">100%</output></div>
+            </div>
           </div>
           <p id="dragSupport">建议先一手轻托机械臂，再缓慢上调</p>
           <div id="calibration" role="group" aria-labelledby="calibTitle">

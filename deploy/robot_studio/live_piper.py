@@ -21,7 +21,22 @@ _MOTORS = range(0x251, 0x257)
 _FEEDBACK = {*_DRIVERS, *_MOTORS, *range(0x2A1, 0x2A9), *range(0x2AA, 0x2AD)}
 _TIMEOUT = 0.3
 _MIT = (0x151, bytes.fromhex("01 06 00 ad 00 00 00 00"))
-DEFAULT_DRAG_PARAMS = dict(kp=0., kd=.15, grav_gain=0., friction_gain=0.)
+DEFAULT_DRAG_PARAMS = dict(
+    kp=0.,
+    kd=.10,
+    grav_gain=sum((1., 1., .95, 1., 1.10, 1.)) / 6.,
+    grav_gains=[1., 1., .95, 1., 1.10, 1.],
+    friction_gain=sum((1.20, 1., 1., 1., 1., 1.)) / 6.,
+    friction_gains=[1.20, 1., 1., 1., 1., 1.],
+)
+# Empirically measured on PiPER-H S-V1.9-1 (3,933 live frames, 2026-12-27):
+# - J1-J3 have ~26x higher effective damping per Kd unit than J4-J6 (~2x).
+# - Default analytical gravity model underestimates J2/J3/J5 static holding torque.
+_KD_SCALE = (0.04, 0.04, 0.04, 0.40, 0.40, 0.40)
+_GRAV_SCALE = (1.0, 2.05, 1.65, 1.0, 1.85, 1.0)
+_JOINT_TORQUE_CAP_NM = (3.5, 6.5, 6.5, 3.5, 3.5, 3.5)
+_DEFAULT_COULOMB_NM = (0.18, 0.25, 0.25, 0.08, 0.10, 0.05)
+_DEFAULT_VISCOUS_NM_S = (0.04, 0.06, 0.06, 0.02, 0.025, 0.015)
 # The V3 signed 12-bit Kd field truncates 0 to code 2047 (slightly negative).
 _MIN_WIRE_KD = 5. / 4095
 
@@ -299,10 +314,28 @@ class LivePiPERBridge:
             raise RuntimeError(str(exc)) from exc
 
     @staticmethod
-    def _gains(kp, kd, grav_gain, friction_gain=0.):
+    def _gains(kp, kd, grav_gain, friction_gain=0., friction_gains=None, grav_gains=None):
+        if grav_gains is not None:
+            if not isinstance(grav_gains, (list, tuple)) or len(grav_gains) != 6:
+                raise ValueError("grav_gains 需要 6 个数值")
+            gg_6 = [_clip(_finite(x), 0., 1.5) for x in grav_gains]
+            gg_avg = sum(gg_6) / 6.0
+        else:
+            gg_scalar = _clip(_finite(grav_gain), 0., 1.5)
+            gg_6 = [gg_scalar] * 6
+            gg_avg = gg_scalar
+        if friction_gains is not None:
+            if not isinstance(friction_gains, (list, tuple)) or len(friction_gains) != 6:
+                raise ValueError("friction_gains 需要 6 个数值")
+            gains_6 = [_clip(_finite(x), 0., 1.5) for x in friction_gains]
+            avg = sum(gains_6) / 6.0
+        else:
+            scalar = _clip(_finite(friction_gain), 0., 1.5)
+            gains_6 = [scalar] * 6
+            avg = scalar
         return dict(kp=_clip(_finite(kp), 0., 8.), kd=_clip(_finite(kd), .0, 2.5),
-                    grav_gain=_clip(_finite(grav_gain), 0., 1.5),
-                    friction_gain=_clip(_finite(friction_gain), 0., 1.))
+                    grav_gain=gg_avg, grav_gains=gg_6,
+                    friction_gain=avg, friction_gains=gains_6)
 
     def set_grav_calib(self, grav_calib=None):
         """Atomically swap an in-memory model between batches. Never load code via HTTP."""
@@ -325,23 +358,55 @@ class LivePiPERBridge:
             self._grav_calib = dict(loaded=loaded, model_type=kind, cv_rmse_nm=error)
             self._predict_gravity = predict
 
-    def start_drag(self, kp=0.0, kd=0.15, grav_gain=0.0, friction_gain=0.0, grav_calib=None):
+    def start_drag(self, kp=0.0, kd=0.10, grav_gain=None, friction_gain=None,
+                   friction_gains=None, grav_gains=None, grav_calib=None):
         with _USB_LOCK:
             if self._motion:
                 raise RuntimeError("请先停止当前拖动或回零")
-            params = self._gains(kp, kd, grav_gain, friction_gain)
+            params = self._gains(
+                kp,
+                kd,
+                DEFAULT_DRAG_PARAMS["grav_gain"] if grav_gain is None else grav_gain,
+                DEFAULT_DRAG_PARAMS["friction_gain"] if friction_gain is None else friction_gain,
+                DEFAULT_DRAG_PARAMS["friction_gains"][:] if (friction_gains is None and friction_gain is None) else friction_gains,
+                DEFAULT_DRAG_PARAMS["grav_gains"][:] if (grav_gains is None and grav_gain is None) else grav_gains,
+            )
             if grav_calib is not None:
                 self.set_grav_calib(grav_calib)
             self._params = params
             self._begin("drag")
 
-    def update_drag_params(self, kp=None, kd=None, grav_gain=None, friction_gain=None, grav_calib=None):
+    def update_drag_params(self, kp=None, kd=None, grav_gain=None, friction_gain=None,
+                           friction_gains=None, grav_gains=None, grav_calib=None):
         with _USB_LOCK:
             if self._motion != "drag" or self._enabling:
                 raise RuntimeError("请先启动拖动并确认六轴使能")
-            changes = dict(kp=kp, kd=kd, grav_gain=grav_gain, friction_gain=friction_gain)
-            params = self._gains(**{k: v if v is not None else self._params[k]
-                                    for k, v in changes.items()})
+            if grav_gains is None and grav_gain is None:
+                next_gg = self._params.get("grav_gains", [self._params["grav_gain"]] * 6)
+                next_g = self._params["grav_gain"]
+            elif grav_gains is not None:
+                next_gg = grav_gains
+                next_g = self._params["grav_gain"]
+            else:
+                next_gg = None
+                next_g = grav_gain
+            if friction_gains is None and friction_gain is None:
+                next_fg = self._params.get("friction_gains", [self._params["friction_gain"]] * 6)
+                next_f = self._params["friction_gain"]
+            elif friction_gains is not None:
+                next_fg = friction_gains
+                next_f = self._params["friction_gain"]
+            else:
+                next_fg = None
+                next_f = friction_gain
+            params = self._gains(
+                kp if kp is not None else self._params["kp"],
+                kd if kd is not None else self._params["kd"],
+                next_g,
+                next_f,
+                next_fg,
+                next_gg,
+            )
             if grav_calib is not None:
                 self.set_grav_calib(grav_calib)
             self._params = params
@@ -359,24 +424,30 @@ class LivePiPERBridge:
 
     def _drag_batch(self):
         q, p = self._last_pose, self._params
+        gg_6 = p.get("grav_gains", [p["grav_gain"]] * 6)
         gravity = [0.] * 6
-        if p["grav_gain"]:
-            gravity = (_vector(self._predict_gravity(q[:]), 6) if self._predict_gravity
-                       else estimate_gravity_compensation_nm(q, payload_kg=.60))
+        if any(gg_6):
+            if self._predict_gravity:
+                gravity = _vector(self._predict_gravity(q[:]), 6)
+            else:
+                raw_g = estimate_gravity_compensation_nm(q, payload_kg=.60)
+                gravity = [g * s for g, s in zip(raw_g, _GRAV_SCALE)]
         for j, angle in enumerate(q):
-            torque = p["grav_gain"] * gravity[j]
-            cap = 3.5
+            axis_cap = _JOINT_TORQUE_CAP_NM[j]
+            torque = gg_6[j] * gravity[j]
+            cap = axis_cap
             # Each write drains RX. Read the latest fresh speed for this axis.
             motor = _MOTORS[j]
-            if p["friction_gain"] > 0 and self._fresh((motor,)):
+            fg = p.get("friction_gains", [p["friction_gain"]] * 6)[j]
+            if fg > 0 and self._fresh((motor,)):
                 dq = struct.unpack_from(">h", self._frames[motor])[0] / 1000
-                friction = self._coulomb[j] * math.tanh(20 * dq) + self._viscous[j] * dq
-                # Also bound the encoded value: truncating -0.45 yields -0.457 Nm.
-                cap = min(cap, abs(torque) + .45)
-                torque += _clip(p["friction_gain"] * friction, -.45, .45)
-            torque = _clip(torque, -3.5, 3.5)
+                if abs(dq) > 0.03:
+                    friction = _DEFAULT_COULOMB_NM[j] * math.tanh(20 * dq) + _DEFAULT_VISCOUS_NM_S[j] * dq
+                    torque += _clip(fg * friction, -.65, .65)
+            torque = _clip(torque, -axis_cap, axis_cap)
+            kd_wire = max(p["kd"] * _KD_SCALE[j], _MIN_WIRE_KD)
             self._send(pack_mit_v3_frame(j + 1, math.radians(angle), 0., p["kp"],
-                                         max(p["kd"], _MIN_WIRE_KD), torque, max_abs_torque_nm=cap))
+                                         kd_wire, torque, max_abs_torque_nm=cap))
             self._ff[j] = torque
 
     def _advance(self):

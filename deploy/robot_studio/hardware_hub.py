@@ -113,7 +113,7 @@ def _fields(body, required="", optional=""):
             if not isinstance(value, str):
                 raise ValueError(f"{key} 必须为字符串")
         else:
-            size = {"joints_deg": 6, "xyz_mm": 3, "rpy_deg": 3}.get(key)
+            size = {"joints_deg": 6, "grav_gains": 6, "friction_gains": 6, "xyz_mm": 3, "rpy_deg": 3}.get(key)
             if size and (not isinstance(value, list) or len(value) != size):
                 raise ValueError(f"{key} 需要 {size} 个数值")
             if not all(type(x) in (float, int) and math.isfinite(x)
@@ -441,7 +441,7 @@ class HardwareHub:
                     self._log(f"{key} 标定失败：{exc}", "error")
 
     def _live_command(self, key, action, body):
-        gains = "kp kd grav_gain friction_gain"
+        gains = "kp kd grav_gain grav_gains friction_gain friction_gains"
         options = {"home": "duration_s speed_pct", "drag_stop": "",
                    "drag_start": gains, "drag_params": gains}
         _fields(body, optional=options[action])

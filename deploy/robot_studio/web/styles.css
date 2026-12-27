@@ -210,11 +210,22 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
 #dragCard.active #dragAction:enabled:hover { background: #cdf4e6 }
 #dragHint { text-align: center }
 #dragSettings {
-  display: grid; grid-template-columns: 6em minmax(0,1fr) 3em; gap: 3px 8px; align-items: center;
-  margin: 10px 0 3px; font-size: .92rem; color: #c9d1da;
+  display: grid; grid-template-columns: 7.4em minmax(0,1fr) 3.2em; gap: 3px 8px; align-items: center;
+  margin: 10px 0 3px; font-size: .9rem; color: #c9d1da;
 }
 #dragSettings input { height: 26px }
 #dragSettings output { text-align: right; color: var(--text); font: 1em var(--mono) }
+#dragGravAxes, #dragFrictionAxes {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px; margin-top: 2px; margin-bottom: 4px; padding: 6px 8px; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06);
+}
+#dragGravAxes .faxis, #dragFrictionAxes .faxis {
+  display: grid; grid-template-columns: 1.7em minmax(0, 1fr) 2.8em; gap: 4px; align-items: center;
+  font-size: .8rem; color: #9ea9b5;
+}
+#dragGravAxes .faxis input, #dragFrictionAxes .faxis input { height: 18px }
+#dragGravAxes .faxis output, #dragFrictionAxes .faxis output { font-size: .78rem }
 #dragSupport { color: #d9bc91 }
 #calibration, #currents { border-top: var(--line); margin-top: 10px; padding-top: 9px }
 #calibration .row { gap: 5px }
