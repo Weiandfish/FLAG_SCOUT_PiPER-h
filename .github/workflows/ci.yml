@@ -1,0 +1,57 @@
+name: CI
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Offline tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run unit tests without hardware
+        run: python -B -m unittest discover -s tests -p "test_*.py"
+
+  static:
+    name: JavaScript, shell and offline assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+      - name: Check JavaScript syntax
+        run: |
+          node --check deploy/robot_studio/web/app.js
+          node --check deploy/robot_studio/web/scene3d.js
+      - name: Check shell syntax
+        run: |
+          bash -n deploy/agilex/setup_can.sh
+          bash -n deploy/agilex/preflight_check.sh
+      - name: Reject HTTP and HTTPS URLs in Studio assets
+        working-directory: deploy/robot_studio/web
+        run: |
+          if grep -inE 'https?://' index.html styles.css app.js scene3d.js; then
+            echo "::error::Studio assets must use local resources only."
+            exit 1
+          else
+            # Only status 1 means no matches. Fail on unreadable or missing files.
+            test "$?" -eq 1
+          fi

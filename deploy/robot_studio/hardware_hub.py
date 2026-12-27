@@ -9,12 +9,50 @@ import time
 from deploy import agilex_status
 from deploy.robot_studio.arm_sdk import PiPERArmSDK
 from deploy.robot_studio.base_sdk import ScoutBaseSDK
+from deploy.robot_studio.kinematics import _clip, _finite, estimate_gravity_compensation_nm
 from deploy.robot_studio.live_piper import CandleLight, DEFAULT_DRAG_PARAMS, LivePiPERBridge, _USB_LOCK
 from deploy.robot_studio.recorder import Conflict, DEFAULT_DIR, Recorder, Replay
 
 
 class LiveDenied(PermissionError):
     """Live control has not been explicitly authorized."""
+
+
+def _calib_status():
+    return dict(loaded=False, running=False, progress=0., model_type=None,
+                cv_rmse_nm=None, message="使用内置近似模型")
+
+
+def _fit_demo(n, advance):
+    """Generate offline targets only. Candidate poses must never reach the motion API."""
+    try:
+        from .gravity_calib import generate_calibration_poses, fit_gravity_model
+    except ImportError:
+        fit_gravity_model = None
+        poses = [[0., 10. + 60.*i/n, -20. - 40.*i/n, 0., 0., 0.] for i in range(n)]
+    else:
+        poses = generate_calibration_poses(n)
+    samples = []
+    for i, q in enumerate(poses):
+        tau = estimate_gravity_compensation_nm(q, payload_kg=.60)
+        samples.append(dict(joints_deg=q, torques_nm=tau))
+        if not advance((i + 1) / (n + 1)):
+            return None
+    if fit_gravity_model:
+        return _model_dict(fit_gravity_model(samples))
+
+    # Minimal constant model with leave-one-pose-out error when running standalone.
+    columns = list(zip(*(s["torques_nm"] for s in samples)))
+    means = [sum(col) / n for col in columns]
+    mse = sum(((v - mean) * n / (n - 1))**2
+              for col, mean in zip(columns, means) for v in col) / (6*n)
+    return dict(loaded=True, model_type="constant", cv_rmse_nm=math.sqrt(mse),
+                predict=lambda q: means[:])
+
+
+def _model_dict(model):
+    return dict(loaded=True, model_type=model.model_type, predict=model.predict,
+                cv_rmse_nm=_finite(math.hypot(*model.cv_rmse_nm) / math.sqrt(6)))
 
 
 def _read_telemetry():
@@ -86,7 +124,8 @@ def _fields(body, required="", optional=""):
 class HardwareHub:
     _USB_LOCK = _USB_LOCK
 
-    def __init__(self, *, recordings_dir=DEFAULT_DIR, live_readonly=False, allow_live_arm=False):
+    def __init__(self, *, recordings_dir=DEFAULT_DIR, live_readonly=False, allow_live_arm=False,
+                 gravity_calib=None):
         if type(live_readonly) is not bool or type(allow_live_arm) is not bool:
             raise ValueError("启动开关必须为布尔值")
         self.live_readonly = live_readonly
@@ -95,6 +134,10 @@ class HardwareHub:
         # Only slot 0 has registered adapter serials. Never bind by enumeration order.
         self.arms = {"arm_0": PiPERArmSDK("arm_0", serial=agilex_status.PIPER, simulated=not live_readonly),
                      "arm_1": PiPERArmSDK("arm_1")}
+        self._calib = {key: _calib_status() for key in self.arms}
+        self._calib_jobs = {}
+        self._gravity_calib = gravity_calib
+        self._models = {}
         self.bases = {"base_0": ScoutBaseSDK("base_0", serial=agilex_status.SCOUT, simulated=not live_readonly),
                       "base_1": ScoutBaseSDK("base_1")}
         self._orbit_scan = set()
@@ -214,6 +257,12 @@ class HardwareHub:
         with self._lock:
             replay, preview = self._replay_state()
             self._sync_arm()
+            if preview:
+                # Older recordings predate friction and calibration.
+                for arm in preview["arms"].values():
+                    arm["drag_params"] = {**DEFAULT_DRAG_PARAMS, **arm.get("drag_params", {})}
+                    arm.setdefault("ff_torques_nm", [0.] * 6)
+                    arm.setdefault("calib_status", _calib_status())
             return dict(ts=time.time(), sim_mode=not (self.live_readonly or self._bridge),
                         live_readonly=self.live_readonly, allow_live_arm=self.allow_live_arm,
                         armed=self.armed, estop_active=self.estop_active,
@@ -266,6 +315,9 @@ class HardwareHub:
         with self._lock:
             if self._closed.is_set():
                 raise Conflict("服务正在关闭")
+            if (len(route) == 4 and route[0] == "arm" and route[2] == "calib"
+                    and route[3] in ("start", "clear")):
+                return self._calib_command(route[1], route[3], body)
             if len(route) == 2:
                 return self._control(*route, body)
             if len(route) != 3:
@@ -288,15 +340,118 @@ class HardwareHub:
             raise Conflict("服务正在关闭")
         self._ready()
 
+    def _calib_access(self, key):
+        if key not in self.arms:
+            raise FileNotFoundError
+        if self.live_readonly or self.allow_live_arm or self._bridge:
+            self._authorize(key)
+
+    def calib_status(self, key):
+        with self._lock:
+            self._calib_access(key)
+            return dict(calib_status=self._calib[key].copy())
+
+    def _cancel_calib(self, key):
+        job = self._calib_jobs.pop(key, None)
+        if job:
+            job.set()
+            self._calib[key].update(running=False, progress=0., message="标定已取消")
+
+    def _calib_command(self, key, action, body):
+        self._calib_access(key)
+        self._ready()
+        _fields(body, optional="n_poses" if action == "start" else "")
+        if action == "clear":
+            self._cancel_calib(key)
+            if self._bridge:
+                self._bridge.set_grav_calib(None)
+            self._models.pop(key, None)
+            self._calib[key] = _calib_status()
+        else:
+            n = body.get("n_poses", 24)
+            if type(n) is not int or not 2 <= n <= 256:
+                raise ValueError("n_poses 必须为 2~256 的整数")
+            if key in self._calib_jobs or self._connecting:
+                raise Conflict("正在标定或连接机械臂")
+            arm = self.arms[key]
+            if arm.get_state()["stopped"]:
+                raise Conflict("请先重新使能机械臂")
+            if self._bridge:
+                self._sync_arm()
+                sample = self._telemetry["piper"]
+                if any(sample[k] for k in ("drag_active", "home_active", "enabling")):
+                    raise Conflict("请先停止拖动或回零")
+            self._guard_arm(arm)
+            job = self._calib_jobs[key] = threading.Event()
+            message = "正在加载本地模型" if self._gravity_calib else "离线演示拟合中，不驱动机械臂"
+            self._calib[key].update(running=True, progress=0., message=message)
+            try:
+                threading.Thread(target=self._run_calib, args=(key, n, job),
+                                 name=f"calib-{key}", daemon=True).start()
+            except RuntimeError as exc:
+                self._cancel_calib(key)
+                raise Conflict("无法启动标定任务") from exc
+        self._log(f"{key}/calib/{action}")
+        return dict(calib_status=self._calib[key].copy())
+
+    def _run_calib(self, key, n, job):
+        def advance(progress):
+            if job.wait(.025):
+                return False
+            with self._lock:
+                if job.is_set():
+                    return False
+                self._calib[key]["progress"] = progress
+                return True
+
+        try:
+            if self._gravity_calib:
+                from .gravity_calib import load_calibration
+                model = _model_dict(load_calibration(self._gravity_calib))
+            else:
+                model = _fit_demo(n, advance)
+            with self._lock:
+                if job.is_set():
+                    return
+                self._calib_access(key)
+                self._sync_arm()
+                self._guard_arm(self.arms[key])
+                status = self._calib[key]
+                if self._gravity_calib:
+                    if self._bridge:
+                        self._bridge.set_grav_calib(model)
+                    message = "已加载本地重力模型"
+                else:
+                    model["model_type"] = "demo/" + model["model_type"]
+                    message = "离线拟合完成，仅供仿真预览"
+                loaded = bool(self._gravity_calib or self.arms[key].simulated)
+                if loaded:
+                    self._models[key] = model
+                else:
+                    message = f"离线演示 RMSE {model['cv_rmse_nm']:.3f} N·m，未改变真机模型"
+                status.update(running=False, progress=1., message=message, loaded=loaded,
+                              model_type=model["model_type"], cv_rmse_nm=model["cv_rmse_nm"])
+                self._calib_jobs.pop(key)
+                self._log(f"{key} {message}")
+        except Exception as exc:
+            with self._lock:
+                if not job.is_set():
+                    self._calib_jobs.pop(key)
+                    self._calib[key].update(running=False, message=f"标定失败：{exc}")
+                    self._log(f"{key} 标定失败：{exc}", "error")
+
     def _live_command(self, key, action, body):
+        gains = "kp kd grav_gain friction_gain"
         options = {"home": "duration_s speed_pct", "drag_stop": "",
-                   "drag_start": "kp kd grav_gain", "drag_params": "kp kd grav_gain"}
+                   "drag_start": gains, "drag_params": gains}
         _fields(body, optional=options[action])
         with self._lock:
             # Keep the legacy locked home response for existing clients.
             if action == "home" and not self.armed:
                 raise Conflict("真机槽位未解锁，仅允许读取反馈")
             self._authorize(key)
+            if key in self._calib_jobs and action in ("drag_start", "home"):
+                raise Conflict("请先完成或清除标定")
             if self._bridge:
                 return self._execute_live(action, body)
             if self._connecting and action == "drag_stop":
@@ -321,6 +476,12 @@ class HardwareHub:
                 self._authorize(key)
                 if generation != self._generation:
                     raise Conflict("已取消连接期间的动作")
+                # A demo fit belongs exclusively to the simulated arm.
+                if self._gravity_calib:
+                    bridge.set_grav_calib(self._models.get(key))
+                else:
+                    self._models.pop(key, None)
+                    self._calib[key] = _calib_status()
                 self._bridge = bridge
                 self.arms[key].simulated = False
                 return self._execute_live(action, body)
@@ -343,7 +504,8 @@ class HardwareHub:
             try:
                 if action == "drag_start":
                     bridge.start_drag(**body)
-                    self._log("请托稳机械臂，重力模型未标定，请从 0 缓慢提高补偿", "warning")
+                    warning = "" if self._calib["arm_0"]["loaded"] else "重力模型未标定，"
+                    self._log(f"请托稳机械臂，{warning}请从 0 缓慢提高补偿", "warning")
                 elif action == "drag_params":
                     bridge.update_drag_params(**body)
                 elif action == "drag_stop":
@@ -515,6 +677,15 @@ class HardwareHub:
 
     def _snapshot(self):
         arms = {key: arm.get_state() for key, arm in self.arms.items()}
+        for key, state in arms.items():
+            state.update(drag_active=False, drag_params=DEFAULT_DRAG_PARAMS.copy(),
+                         ff_torques_nm=[0.] * 6, calib_status=self._calib[key].copy())
+            if state["simulated"] and state["mode"] == "drag_gravity":
+                if key in self._models:
+                    state["gravity_comp_nm"] = self._models[key]["predict"](state["joints_deg"])
+                    state["gravity_source"] = self._models[key]["model_type"]
+                bias = state["mit_params"]["torque_ff_nm"]
+                state["ff_torques_nm"] = [_clip(x + bias, -3.5, 3.5) for x in state["gravity_comp_nm"]]
         bases = {key: base.get_state() for key, base in self.bases.items()}
         if self.live_readonly or self._bridge:
             devices = [(arms["arm_0"], "piper")]
@@ -527,14 +698,14 @@ class HardwareHub:
                 if not state["connected"]:
                     state["last_message"] = sample.get("error", "等待有效反馈")
             arms["arm_0"]["armed"] = self.armed
-            arms["arm_0"].update(motor_currents_a=[None] * 6, motor_speeds_rad_s=[None] * 6,
-                                 drag_active=False, drag_params=DEFAULT_DRAG_PARAMS.copy())
+            arms["arm_0"].update(motor_currents_a=[None] * 6, motor_speeds_rad_s=[None] * 6)
             sample = self._telemetry.get("piper", {})
             for key in ("motor_currents_a", "motor_speeds_rad_s", "motor_positions_rad",
-                        "drag_active", "drag_params", "home_active", "enabling", "alarm",
+                        "drag_active", "ff_torques_nm", "home_active", "enabling", "alarm",
                         "ctrl_mode", "arm_status", "move_mode", "enabled_joints"):
                 if key in sample:
                     arms["arm_0"][key] = sample[key]
+            arms["arm_0"]["drag_params"].update(sample.get("drag_params", {}))
             bases["base_0"]["can_ready"] &= bases["base_0"]["connected"]
             bases["base_0"]["error_code"] = bases["base_0"]["fault_code"]
         return dict(arms=arms, bases=bases)
@@ -624,6 +795,8 @@ class HardwareHub:
             arm.set_mode("standby")
 
     def _stop_live(self):
+        for key in list(self._calib_jobs):
+            self._cancel_calib(key)
         if self._connecting:
             self._generation += 1
         if self._bridge:

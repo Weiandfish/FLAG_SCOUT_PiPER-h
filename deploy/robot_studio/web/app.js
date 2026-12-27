@@ -378,26 +378,41 @@ slider('driveSettings','velocity','速度 m/s',.05,1.1,.01,.15);
 // Drag teaching has independent gains. Never copy the MIT preview into a live command.
 const dragRanges = all('#dragSettings input');
 let dragSelected = false, dragPending = null, dragEdit = null, dragWrittenAt = 0;
+let calibPendingSince = null;
 const dragActive = () => arm()?.drag_active === true && !paused && !state.replay.active;
-const dragParams = () => ({kp: value('dragKp'), kd: value('dragKd'), grav_gain: value('dragGain') / 100});
-function dragBlock() {
+function dragParams() {
+  const a = arm(), friction = value('dragFriction') / 100;
+  const params = {kp: value('dragKp'), kd: value('dragKd'), grav_gain: value('dragGain') / 100};
+  // Older hubs reject unknown keys. A supported gain must also be writable back to zero.
+  if (friction || a?.drag_params?.friction_gain != null || a?.calib_status || a?.ff_torques_nm) {
+    params.friction_gain = friction;
+  }
+  return params;
+}
+function dragBlock(calibration = false) {
   if (!fresh()) return '等待实时反馈';
   if (stopped()) return '急停已锁定';
   if (!playable()) return '回放期间不可操作';
   // With --allow-live-arm alone the hub connects arm_0 on the first explicit
   // command. sim_mode still describes the rest of the studio after unlocking.
-  if (unit.armId !== 'arm_0') return '请切换至 UNIT-0 实机槽';
-  if (!state.allow_live_arm || !state.armed || state.preview_only ||
-      ((state.sim_mode || arm()?.simulated) && state.preview_only !== false)) return '先开启 LIVE 解锁';
+  const offlineFit = calibration && state.sim_mode && arm()?.simulated && !state.allow_live_arm;
+  if (!offlineFit) {
+    if (unit.armId !== 'arm_0') return '请切换至 UNIT-0 实机槽';
+    if (!state.allow_live_arm || !state.armed || state.preview_only ||
+        ((state.sim_mode || arm()?.simulated) && state.preview_only !== false)) return '先开启 LIVE 解锁';
+  }
   if (!armReady()) return '请检查机械臂连接及故障状态';
   if (arm().stopped) return '请先重新使能';
+  if (calibPendingSince !== null) return '等待标定状态确认';
+  if (arm().calib_status?.running) return '重力标定中';
   if (arm().home_active) return '机械臂正在回零';
   if (arm().enabling) return '正在使能机械臂';
   return '';
 }
 function showDragValue(input) {
   fill(input);
-  const text = input.id === 'dragGain' ? input.value + '%' : fmt(input.valueAsNumber);
+  const percent = input.id === 'dragGain' || input.id === 'dragFriction';
+  const text = percent ? input.value + '%' : fmt(input.valueAsNumber, input.id === 'dragKd' ? 2 : 1);
   input.nextElementSibling.value = text;
   input.setAttribute('aria-valuetext', text);
 }
@@ -425,7 +440,8 @@ function syncDrag(pollStart = Infinity) {
   // A poll started before the last write may still contain the previous values.
   const params = arm()?.drag_params;
   if (!dragActive() || !params || dragEdit || pollStart < dragWrittenAt) return;
-  const values = {dragKd: params.kd, dragKp: params.kp, dragGain: params.grav_gain * 100};
+  const values = {dragKd: params.kd, dragKp: params.kp, dragGain: params.grav_gain * 100,
+    dragFriction: params.friction_gain * 100};
   dragRanges.forEach(input => {
     if (!Number.isFinite(values[input.id])) return;
     input.value = values[input.id];
@@ -445,7 +461,7 @@ async function sendDragEdit(edit) {
 $('dragSettings').oninput = event => {
   showDragValue(event.target);
   if (!dragActive() || dragBlock() || dragPending) return;
-  // Coalesce all three ranges and keep only one request in flight.
+  // Coalesce all ranges and keep only one request in flight.
   if (dragEdit) dragEdit.changed = true;
   else {
     dragEdit = {};
@@ -466,8 +482,43 @@ $('dragAction').onclick = async () => {
   else dragPending = null;
   renderDrag();
 };
+function canCalibrate() {
+  return !dragPending && !dragActive() && !dragBlock(true);
+}
+async function calibrate(clear) {
+  if (!canCalibrate() || (clear && arm().calib_status?.loaded !== true)) return;
+  calibPendingSince = Infinity;
+  renderDrag();
+  const ok = clear ? await post(armPath('calib/clear')) : await post(armPath('calib/start'), {n_poses: 24});
+  // Wait for a state poll begun after the command before accepting another action.
+  calibPendingSince = ok ? performance.now() : null;
+  renderDrag();
+}
+$('calibStart').onclick = () => calibrate(false);
+$('calibClear').onclick = () => calibrate(true);
+function renderCalibration(status) {
+  const disabled = !canCalibrate();
+  const running = status?.running === true, loaded = status?.loaded === true;
+  const badge = $('calibStatus');
+  badge.classList.toggle('running', running);
+  badge.classList.toggle('loaded', loaded && !running);
+  const message = status?.message || '';
+  set('calibMessage', message);
+  $('calibMessage').hidden = !message || message === '使用内置近似模型';
+  let label = '未标定 · 近似模型';
+  if (running) {
+    const p = Number.isFinite(status.progress) ? status.progress : 0;
+    label = '标定中 ' + Math.round(clamp(p, 0, 1) * 100) + '%';
+  } else if (loaded) {
+    label = `已标定 · ${status.model_type || '—'} · RMSE ${fmt(status.cv_rmse_nm, 2)} N·m`;
+  }
+  set('calibStatus', label);
+  $('calibStart').disabled = disabled;
+  $('calibClear').disabled = disabled || !loaded;
+}
 six(i => $('currents').insertAdjacentHTML('beforeend',
-  `<div>J${i+1}<i id="currentBar${i}"></i><span id="currentA${i}">—</span></div>`));
+  `<div class="axisReadout">J${i+1}<i id="currentBar${i}"></i><span id="currentA${i}">—</span>
+    <i class="ffBar" id="ffBar${i}"></i><span id="ffNm${i}">—</span></div>`));
 function renderDrag() {
   const a = arm(), active = dragActive(), blocked = dragBlock();
   const busy = dragPending?.key === unit.armId;
@@ -482,12 +533,20 @@ function renderDrag() {
     a?.simulated ? '启动将连接实机，请先托稳机械臂' : '请先托稳机械臂再启动'));
   $('dragAction').disabled = !!dragPending || !playable() || (!active && !!blocked);
   for (const input of dragRanges) input.disabled = busy || !playable() || (active && !!blocked);
-  const currents = fresh() && (a?.connected || a?.simulated) ? a.motor_currents_a : null;
+  renderCalibration(a?.calib_status);
+  const feedback = fresh() && (a?.connected || a?.simulated) ? a : null;
+  const currents = feedback?.motor_currents_a, torques = feedback?.ff_torques_nm;
   const peak = Math.max(1, ...six(i => Number.isFinite(currents?.[i]) ? Math.abs(currents[i]) : 0));
+  const ffPeak = Math.max(.1, ...six(i => Number.isFinite(torques?.[i]) ? Math.abs(torques[i]) : 0));
   six(i => {
     const amps = currents?.[i], valid = Number.isFinite(amps);
     set('currentA' + i, valid ? fmt(amps, 2) + ' A' : '—');
     $('currentBar' + i).style.setProperty('--bar', (valid ? Math.abs(amps) / peak * 100 : 0) + '%');
+    const torque = torques?.[i], end = Number.isFinite(torque) ? 50 + torque / ffPeak * 50 : 50;
+    set('ffNm' + i, fmt(torque, 2));
+    const bar = $('ffBar' + i);
+    bar.style.setProperty('--left', Math.min(50, end) + '%');
+    bar.style.setProperty('--right', Math.max(50, end) + '%');
   });
 }
 resetDrag();
@@ -975,6 +1034,7 @@ async function poll() {
     state = next;
     online = true;
     lastOK = performance.now();
+    if (calibPendingSince !== null && start >= calibPendingSince) calibPendingSince = null;
     syncDrag(start);
     set('latency', 'API · ' + Math.round(lastOK-start) + ' ms');
     if (!libraryLoaded) library();

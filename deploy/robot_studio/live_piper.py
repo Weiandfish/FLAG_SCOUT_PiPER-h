@@ -9,7 +9,7 @@ import time
 from deploy import piper_go_home as home
 from deploy.agilex_status import decode_piper_frame
 from .kinematics import (
-    _clip, _decode_pairs, _finite, decode_native_end_pose, decode_native_ik_joints,
+    _clip, _decode_pairs, _finite, _vector, decode_native_end_pose, decode_native_ik_joints,
     estimate_gravity_compensation_nm, pack_mit_v3_frame,
 )
 
@@ -21,7 +21,19 @@ _MOTORS = range(0x251, 0x257)
 _FEEDBACK = {*_DRIVERS, *_MOTORS, *range(0x2A1, 0x2A9), *range(0x2AA, 0x2AD)}
 _TIMEOUT = 0.3
 _MIT = (0x151, bytes.fromhex("01 06 00 ad 00 00 00 00"))
-DEFAULT_DRAG_PARAMS = dict(kp=0., kd=.15, grav_gain=0.)
+DEFAULT_DRAG_PARAMS = dict(kp=0., kd=.15, grav_gain=0., friction_gain=0.)
+# The V3 signed 12-bit Kd field truncates 0 to code 2047 (slightly negative).
+_MIN_WIRE_KD = 5. / 4095
+
+
+def _friction_coefficients():
+    """Use only the Coulomb and viscous terms in live drag."""
+    try:
+        from .friction_comp import default_piper_h_friction_params
+    except ImportError:
+        return ((.060, .070, .060, .025, .020, .015), (.020, .025, .020, .010, .008, .006))
+    params = default_piper_h_friction_params()
+    return params.coulomb_nm, params.viscous_nm_s_per_rad
 
 
 class CandleLight:
@@ -100,6 +112,10 @@ class LivePiPERBridge:
         self._worker = None
         self._frames, self._seen = {}, {}
         self._params = DEFAULT_DRAG_PARAMS.copy()
+        self._coulomb, self._viscous = _friction_coefficients()
+        self._ff = [0.] * 6
+        self._grav_calib = dict(loaded=False, model_type=None, cv_rmse_nm=None)
+        self._predict_gravity = None
         self._motion = None
         self._enabling = False
         self._fault = self._alarm = None
@@ -187,7 +203,8 @@ class LivePiPERBridge:
                 motor_speeds_rad_s=values(0), motor_currents_a=values(1), motor_positions_rad=values(2),
                 drag_active=self._motion == "drag" and not self._enabling,
                 home_active=self._motion == "home", enabling=self._enabling,
-                drag_params=self._params.copy(), alarm=self._alarm,
+                drag_params=self._params.copy(), ff_torques_nm=self._ff[:],
+                grav_calib=self._grav_calib.copy(), alarm=self._alarm,
                 serial=self.serial, control_mode=status[0], status=status[1], count_2a1=self._status_count,
                 raw_hex=status.hex(" "), frames=decoded,
                 sample_end_unix_s=time.time() if self._fresh(_STATUS) else 0,
@@ -236,6 +253,7 @@ class LivePiPERBridge:
         if not self._motion:
             return
         self._motion = None
+        self._ff = [0.] * 6
         self._enabling = False
         self._fault = None
         # On RX loss only the last valid measurement is available. Never substitute
@@ -281,24 +299,52 @@ class LivePiPERBridge:
             raise RuntimeError(str(exc)) from exc
 
     @staticmethod
-    def _gains(kp, kd, grav_gain):
+    def _gains(kp, kd, grav_gain, friction_gain=0.):
         return dict(kp=_clip(_finite(kp), 0., 8.), kd=_clip(_finite(kd), .0, 2.5),
-                    grav_gain=_clip(_finite(grav_gain), 0., 1.5))
+                    grav_gain=_clip(_finite(grav_gain), 0., 1.5),
+                    friction_gain=_clip(_finite(friction_gain), 0., 1.))
 
-    def start_drag(self, kp=0.0, kd=0.15, grav_gain=0.0):
+    def set_grav_calib(self, grav_calib=None):
+        """Atomically swap an in-memory model between batches. Never load code via HTTP."""
+        if grav_calib is not None and not isinstance(grav_calib, dict):
+            raise ValueError("grav_calib 必须为字典")
+        model = grav_calib or {}
+        loaded = model.get("loaded", False)
+        if type(loaded) is not bool:
+            raise ValueError("loaded 必须为布尔值")
+        kind = model.get("model_type") if loaded else None
+        error = model.get("cv_rmse_nm") if loaded else None
+        predict = model.get("predict") if loaded else None
+        if loaded and (not isinstance(kind, str) or not kind):
+            raise ValueError("缺少标定模型类型")
+        if error is not None and _finite(error) < 0:
+            raise ValueError("标定误差不能为负")
+        if predict is not None and not callable(predict):
+            raise ValueError("无效的重力预测器")
+        with _USB_LOCK:
+            self._grav_calib = dict(loaded=loaded, model_type=kind, cv_rmse_nm=error)
+            self._predict_gravity = predict
+
+    def start_drag(self, kp=0.0, kd=0.15, grav_gain=0.0, friction_gain=0.0, grav_calib=None):
         with _USB_LOCK:
             if self._motion:
                 raise RuntimeError("请先停止当前拖动或回零")
-            self._params = self._gains(kp, kd, grav_gain)
+            params = self._gains(kp, kd, grav_gain, friction_gain)
+            if grav_calib is not None:
+                self.set_grav_calib(grav_calib)
+            self._params = params
             self._begin("drag")
 
-    def update_drag_params(self, kp=None, kd=None, grav_gain=None):
+    def update_drag_params(self, kp=None, kd=None, grav_gain=None, friction_gain=None, grav_calib=None):
         with _USB_LOCK:
             if self._motion != "drag" or self._enabling:
                 raise RuntimeError("请先启动拖动并确认六轴使能")
-            changes = dict(kp=kp, kd=kd, grav_gain=grav_gain)
-            self._params = self._gains(**{k: v if v is not None else self._params[k]
-                                          for k, v in changes.items()})
+            changes = dict(kp=kp, kd=kd, grav_gain=grav_gain, friction_gain=friction_gain)
+            params = self._gains(**{k: v if v is not None else self._params[k]
+                                    for k, v in changes.items()})
+            if grav_calib is not None:
+                self.set_grav_calib(grav_calib)
+            self._params = params
 
     def run_home(self, duration_s=8.0, speed_pct=15):
         if not 2 <= _finite(duration_s) <= 30:
@@ -310,6 +356,28 @@ class LivePiPERBridge:
                 raise RuntimeError("请先停止当前拖动或回零")
             self._duration, self._speed = duration_s, speed_pct
             self._begin("home")
+
+    def _drag_batch(self):
+        q, p = self._last_pose, self._params
+        gravity = [0.] * 6
+        if p["grav_gain"]:
+            gravity = (_vector(self._predict_gravity(q[:]), 6) if self._predict_gravity
+                       else estimate_gravity_compensation_nm(q, payload_kg=.60))
+        for j, angle in enumerate(q):
+            torque = p["grav_gain"] * gravity[j]
+            cap = 3.5
+            # Each write drains RX. Read the latest fresh speed for this axis.
+            motor = _MOTORS[j]
+            if p["friction_gain"] > 0 and self._fresh((motor,)):
+                dq = struct.unpack_from(">h", self._frames[motor])[0] / 1000
+                friction = self._coulomb[j] * math.tanh(20 * dq) + self._viscous[j] * dq
+                # Also bound the encoded value: truncating -0.45 yields -0.457 Nm.
+                cap = min(cap, abs(torque) + .45)
+                torque += _clip(p["friction_gain"] * friction, -.45, .45)
+            torque = _clip(torque, -3.5, 3.5)
+            self._send(pack_mit_v3_frame(j + 1, math.radians(angle), 0., p["kp"],
+                                         max(p["kd"], _MIN_WIRE_KD), torque, max_abs_torque_nm=cap))
+            self._ff[j] = torque
 
     def _advance(self):
         self._check()
@@ -330,15 +398,7 @@ class LivePiPERBridge:
         if self._motion == "drag":
             if self._step == 0:
                 self._send(_MIT)
-            q, p = self._last_pose, self._params
-            # Add approximate 0.60 kg PiPER-H parallel gripper mass (matches measured J2+/J3-/J5- holding sign).
-            gravity = estimate_gravity_compensation_nm(q, payload_kg=0.60) if p["grav_gain"] else [0.] * 6
-            # Use the user's exact light damping (no artificial 0.2 viscous floor).
-            kd = p["kd"]
-            for j, (angle, g) in enumerate(zip(q, gravity), 1):
-                torque = _clip(p["grav_gain"] * g, -3.5, 3.5)
-                self._send(pack_mit_v3_frame(j, math.radians(angle), 0., p["kp"], kd,
-                                             torque, max_abs_torque_nm=3.5))
+            self._drag_batch()
             self._next = now + .033
         else:
             if self._step == 0:

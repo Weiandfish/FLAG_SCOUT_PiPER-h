@@ -6,6 +6,7 @@ import json
 import logging
 import mimetypes
 from pathlib import Path
+import re
 from urllib.parse import unquote
 
 from deploy.robot_studio.hardware_hub import HardwareHub, LiveDenied
@@ -77,6 +78,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 result = hub.command(path[5:].split("/"), self._body())
             elif path == "/api/state":
                 result = hub.state()
+            elif match := re.fullmatch(r"/api/arm/([^/]+)/calib/status", path):
+                result = hub.calib_status(match[1])
             elif path == "/api/recordings":
                 result = {"items": hub.recorder.items()}
             elif path.startswith("/api/") or path == "/api":
@@ -121,9 +124,10 @@ class StudioServer(ThreadingHTTPServer):
 
 
 def create_server(host="127.0.0.1", port=8765, *, recordings_dir=DEFAULT_DIR,
-                  live_readonly=False, allow_live_arm=False, web_dir=WEB_DIR):
+                  live_readonly=False, allow_live_arm=False, web_dir=WEB_DIR, gravity_calib=None):
     return StudioServer((host, port), recordings_dir=recordings_dir, web_dir=web_dir,
-                        live_readonly=live_readonly, allow_live_arm=allow_live_arm)
+                        live_readonly=live_readonly, allow_live_arm=allow_live_arm,
+                        gravity_calib=gravity_calib)
 
 
 def main(argv=None):
@@ -134,6 +138,8 @@ def main(argv=None):
     parser.add_argument("--live-readonly", action="store_true", help="只读轮询已登记的 USB-CAN 设备")
     parser.add_argument("--allow-live-arm", action="store_true",
                         help="LIVE ARMED 后允许 arm_0 真机拖动和回零，底盘始终只读")
+    parser.add_argument("--gravity-calib", type=Path,
+                        help="标定开始时热加载的本地实测模型 JSON。未指定时只做离线演示拟合")
     args = parser.parse_args(argv)
     with create_server(**vars(args)) as server:
         host, port = server.server_address

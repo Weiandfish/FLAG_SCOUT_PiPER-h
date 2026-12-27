@@ -108,9 +108,23 @@
             <label for="dragGain">重力补偿增益</label>
             <input id="dragGain" type="range" min="0" max="150" step="1" value="0" aria-describedby="dragSupport">
             <output for="dragGain">0%</output>
+            <label for="dragFriction">摩擦补偿</label>
+            <input id="dragFriction" type="range" min="0" max="100" step="1" value="0" aria-describedby="dragSupport">
+            <output for="dragFriction">0%</output>
           </div>
           <p id="dragSupport">建议先一手轻托机械臂，再缓慢上调</p>
-          <div id="currents" aria-label="六轴电机电流"></div>
+          <div id="calibration" role="group" aria-labelledby="calibTitle">
+            <div class="row">
+              <span id="calibTitle">重力标定</span>
+              <button id="calibStart" title="加载本地模型或用 24 个姿态离线拟合" disabled>一键标定</button>
+              <button id="calibClear" disabled>清除标定</button>
+            </div>
+            <span id="calibStatus" role="status">未标定 · 近似模型</span>
+            <p id="calibMessage" hidden></p>
+          </div>
+          <div id="currents" role="group" aria-label="六轴电机电流与前馈力矩">
+            <div class="telemetryHead"><span>电机电流</span><span>前馈力矩 ff · N·m</span></div>
+          </div>
         </section>
         <div id="forceModes" class="seg"></div>
         <h3>MIT 参数 <small id="gainScope">全关节</small><select id="mitAxis" hidden aria-label="MIT 关节"></select></h3>

@@ -216,13 +216,35 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
 #dragSettings input { height: 26px }
 #dragSettings output { text-align: right; color: var(--text); font: 1em var(--mono) }
 #dragSupport { color: #d9bc91 }
-#currents {
-  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px 16px; margin-top: 12px;
-  border-top: var(--line); padding-top: 11px; color: var(--sub); font: .84rem var(--mono);
+#calibration, #currents { border-top: var(--line); margin-top: 10px; padding-top: 9px }
+#calibration .row { gap: 5px }
+#calibTitle { margin-right: auto; font-size: .92rem; font-weight: 550 }
+#calibration button { min-height: 26px; padding: 3px 8px; border-radius: 6px; font-size: .85rem }
+#calibStart { color: var(--accent); background: #91cce60d; border-color: #91cce62b }
+#calibStart:enabled:hover { background: #91cce620 }
+#calibClear { color: #c9d1da }
+#calibStatus {
+  display: inline-block; margin-top: 6px; padding: 3px 8px; border-radius: 6px;
+  font-size: .84rem; color: #b4bec9; background: #ffffff0a; overflow-wrap: anywhere;
 }
-#currents div { display: flex; align-items: center; gap: 6px }
-#currents i { flex: 1; height: 4px; border-radius: 4px; background: linear-gradient(to right,#88b8cb var(--bar,0%),#323d45 var(--bar,0%)) }
-#currents span { min-width: 7ch; text-align: right; color: #d6dde4 }
+#calibStatus.running { color: var(--accent); background: #91cce611 }
+#calibStatus.loaded { color: #83dfba; background: #73d4ae11 }
+#calibMessage { margin-top: 4px; overflow-wrap: anywhere }
+#currents {
+  display: grid; gap: 5px; color: var(--sub); font: .84rem var(--mono);
+}
+#currents .telemetryHead { display: flex; justify-content: space-between }
+#currents .axisReadout {
+  display: grid; grid-template-columns: 2ch 1fr 7ch 1fr 6ch; align-items: center; gap: 6px;
+}
+#currents i { height: 4px; border-radius: 4px; background: linear-gradient(to right,#88b8cb var(--bar,0%),#323d45 var(--bar,0%)) }
+#currents .ffBar {
+  margin-left: 6px;
+  background: linear-gradient(#84929f,#84929f) center / 1px 100% no-repeat,
+    linear-gradient(to right, #323d45 var(--left), #79c7ae var(--left) var(--right), #323d45 var(--right));
+}
+#currents .axisReadout span { text-align: right; color: #d6dde4; white-space: nowrap }
+#currents .axisReadout span:last-child { color: #a9dccc }
 #gravity, #solutions { display: grid; gap: 8px; color: var(--sub); font: .88rem var(--mono) }
 #gravity > div, #solutions > div { display: flex; align-items: center; gap: 10px }
 #gravity b { order: 1; min-width: 48px; text-align: right; font-weight: 450; color: #d6dde4 }

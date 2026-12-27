@@ -6,8 +6,10 @@ import http.client
 import json
 import math
 import struct
+import sys
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -40,6 +42,7 @@ class FakeDevice:
         self.enabled = True
         self.fault = 0
         self.q = POSE[:]
+        self.speeds = [-1000 + j for j in range(6)]
         self.next_sample = 0
         self.ignored = set()
         self.follow = False
@@ -56,7 +59,7 @@ class FakeDevice:
                     frames[first + j] = data
             for j, current in enumerate(CURRENTS):
                 frames[0x261 + j] = bytes(5) + bytes([64 if self.enabled else 0, 0, 0])
-                frames[0x251 + j] = struct.pack(">hhi", -1000 + j, current, -120000 + j)
+                frames[0x251 + j] = struct.pack(">hhi", self.speeds[j], current, -120000 + j)
         for ident, data in frames.items():
             if ident not in self.ignored:
                 self.rx.append(packet(ident, data))
@@ -74,7 +77,7 @@ class FakeDevice:
 
     def write(self, ep, raw, timeout):
         assert hub.HardwareHub._USB_LOCK._is_owned()
-        assert ep == 2 and not self.closed and not self.scout and not self.pending
+        assert ep == 2 and timeout == 150 and not self.closed and not self.scout and not self.pending
         echo, ident, dlc, data = struct.unpack("<IIB3x8s", raw)
         assert echo == 0 and dlc == 8
         self.pending = True
@@ -151,7 +154,8 @@ class BridgeTests(FakeTest):
                 i, math.radians(q), 0, 0, .15, 0, max_abs_torque_nm=3.5))
         with patch.object(live, "estimate_gravity_compensation_nm", return_value=[20, -20, 2, 0, 0, 0]):
             self.bridge.update_drag_params(kp=90, kd=-1, grav_gain=.5)
-            self.assertEqual(self.bridge.snapshot()["drag_params"], dict(kp=8, kd=0., grav_gain=.5))
+            self.assertEqual(self.bridge.snapshot()["drag_params"],
+                             dict(kp=8, kd=0., grav_gain=.5, friction_gain=0.))
             self.wait_for(lambda: any(i == 0x15C and int.from_bytes(d, "big") & 4095 > 2100
                                       for i, d in self.dev.tx[7:]))
             with hub.HardwareHub._USB_LOCK:
@@ -162,7 +166,7 @@ class BridgeTests(FakeTest):
                 torque = (word & 4095) * 32 / 4095 - 16
                 self.assertLessEqual(abs(torque), 3.5)
                 self.assertAlmostEqual(torque, target, delta=.008)
-                self.assertGreaterEqual(((word >> 12) & 4095) * 10 / 4095 - 5, -.005)
+                self.assertGreaterEqual(((word >> 12) & 4095) * 10 / 4095 - 5, 0.)
                 self.assertLessEqual(((word >> 24) & 4095) * 500 / 4095, 8)
         self.dev.q = [2, 11, -34, -5, 6, 7]
         self.wait_for(lambda: self.bridge.snapshot()["angles_deg"] == self.dev.q)
@@ -180,13 +184,52 @@ class BridgeTests(FakeTest):
         self.bridge.start_drag(kp=-4, kd=100, grav_gain=-1)
         self.assertEqual(self.dev.tx[0], (0x471, bytes.fromhex("07 02 00 00 00 00 00 00")))
         self.assertNotIn(MIT, self.dev.tx)
-        self.assertEqual(self.bridge.snapshot()["drag_params"], dict(kp=0., kd=2.5, grav_gain=0.))
+        self.assertEqual(self.bridge.snapshot()["drag_params"],
+                         dict(kp=0., kd=2.5, grav_gain=0., friction_gain=0.))
         self.dev.enabled = True
         self.wait_for(lambda: self.bridge.snapshot()["drag_active"])
         self.assertIn(MIT, self.dev.tx)
         self.bridge.close()
         self.assertEqual(self.dev.tx[-4:], hold(POSE))
         self.assertNotIn(home.pack_enable_frame(False), self.dev.tx)
+
+    def test_friction_gain_freshness_caps_and_hot_swap(self):
+        self.dev.speeds = [32000, -32000, 0, 10, -600, 800]
+        self.dev.ignored.add(0x256)
+        self.bridge.connect()
+        self.bridge.start_drag(friction_gain=9, kd=0.)
+        state = self.bridge.snapshot()
+        self.assertEqual(state["drag_params"]["friction_gain"], 1.)
+        expected = [.45, -.45, 0., .025 * math.tanh(.2) + .0001,
+                    -.02 * math.tanh(12) - .0048, 0.]
+        for i, (actual, target) in enumerate(zip(state["ff_torques_nm"], expected)):
+            self.assertAlmostEqual(actual, target)
+            self.assertEqual(self.dev.tx[i+1], pack_mit_v3_frame(
+                i+1, math.radians(POSE[i]), 0, 0, 5/4095, target, max_abs_torque_nm=.45))
+            word = int.from_bytes(self.dev.tx[i+1][1], "big")
+            self.assertLessEqual(abs((word & 4095) * 32 / 4095 - 16), .45)
+        model = dict(loaded=True, model_type="test", cv_rmse_nm=.02,
+                     predict=lambda q: [3.4, -3.4, .5, 0., 0., 0.])
+        self.bridge.update_drag_params(grav_gain=1., grav_calib=model)
+        self.wait_for(lambda: self.bridge.snapshot()["ff_torques_nm"][:3] == [3.5, -3.5, .5])
+        self.assertNotIn("predict", self.bridge.snapshot()["grav_calib"])
+        self.dev.ignored.add(0x251)
+        self.wait_for(lambda: self.bridge.snapshot()["ff_torques_nm"][0] == 3.4)
+        self.assertTrue(self.bridge.snapshot()["drag_active"])
+        self.bridge.set_grav_calib(None)
+        self.bridge.update_drag_params(friction_gain=-1, grav_gain=0.)
+        self.wait_for(lambda: self.bridge.snapshot()["ff_torques_nm"] == [0.] * 6)
+        self.assertFalse(self.bridge.snapshot()["grav_calib"]["loaded"])
+        self.bridge.stop_drag()
+        self.assertEqual(self.dev.tx[-4:], hold(POSE))
+
+    def test_bad_predictor_cannot_shorten_drag_batch_or_send_nan(self):
+        self.bridge.connect()
+        model = dict(loaded=True, model_type="test", cv_rmse_nm=.1, predict=lambda q: [math.nan]*6)
+        with self.assertLogs(level="ERROR"), self.assertRaises(RuntimeError):
+            self.bridge.start_drag(grav_gain=1., grav_calib=model)
+        self.assertEqual(self.dev.tx, [MIT, *hold(POSE)])
+        self.assertEqual(self.bridge.snapshot()["ff_torques_nm"], [0.] * 6)
 
     def test_fault_latches_even_if_next_status_is_clear(self):
         self.bridge.connect()
@@ -263,11 +306,11 @@ class BridgeTests(FakeTest):
 
 
 class StudioLiveTests(FakeTest):
-    def start(self, allow=True, readonly=True):
+    def start(self, allow=True, readonly=True, **options):
         factory = patch.object(hub, "LivePiPERBridge", return_value=self.bridge)
         factory.start()
         self.addCleanup(factory.stop)
-        server = create_server(port=0, live_readonly=readonly, allow_live_arm=allow)
+        server = create_server(port=0, live_readonly=readonly, allow_live_arm=allow, **options)
         self.addCleanup(server.server_close)
         worker = threading.Thread(target=server.serve_forever, args=(.01,), daemon=True)
         worker.start()
@@ -295,34 +338,156 @@ class StudioLiveTests(FakeTest):
     def test_readonly_gate(self):
         self.start(allow=False)
         self.request("system/arm_live", {"armed": True}, 400)
-        for action in ("drag_start", "drag_params", "drag_stop"):
+        for action in ("drag_start", "drag_params", "drag_stop", "calib/start", "calib/clear"):
             self.assertIn("--allow-live-arm", self.request("arm/arm_0/" + action, {}, 403)["error"])
+        self.request("arm/arm_0/calib/status", status=403)
         self.request("system/estop", {})
         self.assertFalse(self.dev.tx or self.scout.tx)
+
+    def test_sim_calib_progress_clear_and_cancel_without_optional_modules(self):
+        self.start(allow=False, readonly=False)
+        path = "arm/arm_0/calib/"
+        arm = self.state()["arms"]["arm_0"]
+        self.assertEqual(arm["drag_params"], dict(kp=0., kd=.15, grav_gain=0., friction_gain=0.))
+        self.assertEqual(arm["ff_torques_nm"], [0.] * 6)
+        self.assertEqual(set(arm["calib_status"]),
+                         {"loaded", "running", "progress", "model_type", "cv_rmse_nm", "message"})
+        self.request("arm/unknown/calib/status", status=404)
+        self.request(path + "status", {}, 404)
+        self.request(path + "start", status=404)
+        for bad in (True, 3.5, 0, 10**7):
+            self.request(path + "start", {"n_poses": bad}, 400)
+        self.request(path + "clear", {"n_poses": 4}, 400)
+
+        def status():
+            return self.request(path + "status")["calib_status"]
+
+        missing = {"deploy.robot_studio.gravity_calib": None, "deploy.robot_studio.friction_comp": None}
+        with patch.dict(sys.modules, missing):
+            self.assertEqual(live._friction_coefficients()[0][0], .060)
+            self.assertTrue(self.request(path + "start", {"n_poses": 8})["calib_status"]["running"])
+            self.request(path + "start", {}, 409)
+            self.wait_for(lambda: 0 < status()["progress"] < 1)
+            self.wait_for(lambda: status()["loaded"])
+            result = status()
+            self.assertEqual(result["progress"], 1.)
+            self.assertEqual(result["model_type"], "demo/constant")
+            self.assertTrue(math.isfinite(result["cv_rmse_nm"]))
+            self.assertEqual(result, self.state()["arms"]["arm_0"]["calib_status"])
+        self.assertEqual(self.request(path + "clear", {})["calib_status"], arm["calib_status"])
+        self.request(path + "start", {})
+        self.request(path + "clear", {})
+        self.request(path + "start", {"n_poses": 4})
+        self.wait_for(lambda: status()["loaded"])
+        self.request(path + "clear", {})
+        self.request(path + "start", {})
+        self.request("system/estop", {})
+        self.assertFalse(status()["running"] or status()["loaded"])
+        self.request(path + "start", {}, 409)
+        self.assertIsNone(self.bridge._bus)
+        self.assertFalse(self.dev.tx or self.scout.tx)
+
+    def test_live_model_reload_clear_and_fallback(self):
+        self.start(gravity_calib="local.json")
+        arm = "arm/arm_0/"
+        self.request("system/arm_live", {"armed": True})
+        self.request("arm/arm_1/calib/start", {}, 403)
+        model = SimpleNamespace(model_type="affine", cv_rmse_nm=[.2]*6,
+                                predict=lambda q: [1.] * 6)
+        module = SimpleNamespace(load_calibration=lambda path: model)
+        with patch.dict(sys.modules, {"deploy.robot_studio.gravity_calib": module}):
+            self.request(arm + "calib/start", {})
+            self.wait_for(lambda: self.request(arm + "calib/status")["calib_status"]["loaded"])
+        self.assertFalse(self.dev.tx or self.scout.tx)
+        self.assertAlmostEqual(self.state()["arms"]["arm_0"]["calib_status"]["cv_rmse_nm"], .2)
+        def fail(path):
+            raise ValueError("invalid weights")
+
+        with patch.dict(sys.modules, {"deploy.robot_studio.gravity_calib": SimpleNamespace(load_calibration=fail)}):
+            self.request(arm + "calib/start", {})
+            self.wait_for(lambda: not self.request(arm + "calib/status")["calib_status"]["running"])
+        status = self.state()["arms"]["arm_0"]["calib_status"]
+        self.assertTrue(status["loaded"])
+        self.assertIn("失败", status["message"])
+        self.request(arm + "drag_start", {"grav_gain": .5})
+        self.assertEqual(self.state()["arms"]["arm_0"]["ff_torques_nm"], [.5]*6)
+        self.request(arm + "calib/start", {}, 409)
+        self.request(arm + "calib/clear", {})
+        self.wait_for(lambda: self.state()["arms"]["arm_0"]["ff_torques_nm"][0] == 0.)
+        self.assertFalse(self.bridge.snapshot()["grav_calib"]["loaded"])
+        self.request("system/estop", {})
+        self.assertEqual(self.dev.tx[-4:], hold(POSE))
+
+    def test_estop_cancels_inflight_calib_even_after_rearm(self):
+        self.start(gravity_calib="local.json")
+        arm = "arm/arm_0/"
+        self.request("system/arm_live", {"armed": True})
+        entered, release = threading.Event(), threading.Event()
+        workers = []
+
+        def delayed(path):
+            workers.append(threading.current_thread())
+            entered.set()
+            release.wait(3)
+            return SimpleNamespace(model_type="affine", cv_rmse_nm=[.2]*6, predict=lambda q: [1.]*6)
+
+        module = SimpleNamespace(load_calibration=delayed)
+        with patch.dict(sys.modules, {"deploy.robot_studio.gravity_calib": module}):
+            try:
+                self.request(arm + "calib/start", {})
+                self.assertTrue(entered.wait(1))
+                self.request("system/estop", {})
+                self.request("system/clear_estop", {})
+                self.request("system/arm_live", {"armed": True})
+                self.request(arm + "enable", {"enable": True})
+            finally:
+                release.set()
+            workers[0].join(1)
+            self.assertFalse(workers[0].is_alive())
+        status = self.request(arm + "calib/status")["calib_status"]
+        self.assertFalse(status["loaded"] or status["running"])
+        self.assertFalse(self.bridge.snapshot()["grav_calib"]["loaded"])
+        self.assertFalse(self.dev.tx or self.scout.tx)
+
+    def test_demo_never_opens_or_calibrates_live_bridge(self):
+        self.start(readonly=False)
+        path = "arm/arm_0/"
+        self.request("system/arm_live", {"armed": True})
+        self.request(path + "calib/start", {"n_poses": 8})
+        self.request(path + "drag_start", {}, 409)
+        self.assertIsNone(self.bridge._bus)
+        self.wait_for(lambda: self.state()["arms"]["arm_0"]["calib_status"]["loaded"])
+        self.request(path + "drag_start", {})
+        self.assertFalse(self.state()["arms"]["arm_0"]["calib_status"]["loaded"])
+        self.assertFalse(self.bridge.snapshot()["grav_calib"]["loaded"])
 
     def test_routes_state_and_global_stop(self):
         self.start()
         arm = "arm/arm_0/"
-        for action in ("drag_start", "drag_params", "drag_stop"):
+        for action in ("drag_start", "drag_params", "drag_stop", "calib/start", "calib/clear"):
             self.assertIn("未解锁", self.request(arm + action, {}, 403)["error"])
         self.assertTrue(self.state()["preview_only"])
         self.request("system/arm_live", {"armed": True})
         self.request("arm/arm_1/drag_start", {}, 403)
         self.request(arm + "drag_start", {"kp": True}, 400)
         self.request(arm + "drag_params", {"grav_gain": float("nan")}, 400)
+        self.request(arm + "drag_params", {"friction_gain": True}, 400)
         self.request(arm + "drag_stop", {"lock_hold": False}, 400)
         self.request(arm + "home", {"speed_pct": 31}, 400)
         self.request(arm + "home", {"duration_s": .1}, 400)
         self.request(arm + "drag_params", {"kd": .6}, 409)
         self.request("base/base_0/vel", {"vx": .1, "vy": 0, "wz": 0})
         self.assertFalse(self.dev.tx or self.scout.tx)
-        self.request(arm + "drag_start", {})
+        self.request(arm + "drag_start", {"friction_gain": .5})
         self.request(arm + "drag_params", {"grav_gain": .1})
         state = self.state()
         self.assertFalse(state["preview_only"])
         a = state["arms"]["arm_0"]
         self.assertTrue(a["drag_active"])
         self.assertEqual(a["drag_params"]["grav_gain"], .1)
+        self.assertEqual(a["drag_params"]["friction_gain"], .5)
+        self.assertAlmostEqual(a["ff_torques_nm"][0], -.04)
+        self.request(arm + "drag_params", {"friction_gain": 0})
         self.assertEqual(a["joints_deg"], POSE)
         self.assertEqual(a["motor_currents_a"], [x / 1000 for x in CURRENTS])
         self.assertEqual(a["motor_speeds_rad_s"][0], -1.)
@@ -335,6 +500,7 @@ class StudioLiveTests(FakeTest):
         self.assertEqual(self.dev.tx[-4:], hold(POSE))
         self.assertTrue(self.state()["preview_only"])
         self.assertFalse(self.state()["arms"]["arm_0"]["drag_active"])
+        self.assertEqual(self.state()["arms"]["arm_0"]["ff_torques_nm"], [0.] * 6)
         self.assertFalse(self.scout.tx)
 
     def test_home_feedback_and_interruption(self):
